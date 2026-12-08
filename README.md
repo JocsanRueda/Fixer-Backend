@@ -31,6 +31,28 @@
 $ pnpm install
 ```
 
+## Supabase PostgreSQL
+
+Use Node.js 22.12 or later. Copy `.env.example` to `.env` and replace
+`YOUR_DATABASE_PASSWORD` in both URLs with your Supabase database password,
+percent-encoding special characters in the password. Keep `.env` private.
+The supplied URLs use Supabase's session pooler on port 5432: `DATABASE_URL`
+is used by the application and `DIRECT_URL` by the Prisma CLI. If using a
+transaction pooler for the application, retain a direct or session-pooler
+connection for `DIRECT_URL`.
+
+Generate the Prisma client after installing dependencies:
+
+```bash
+pnpm prisma:generate
+```
+
+Build, typecheck, and the standard test commands generate the client
+automatically. The application connects at startup and fails if `DATABASE_URL`
+is missing or the database is unreachable. The Prisma schema currently has no
+models or migrations; this setup does not modify the existing database.
+Import `PrismaModule` in a Nest module to inject `PrismaService`.
+
 ## Compile and run the project
 
 ```bash
