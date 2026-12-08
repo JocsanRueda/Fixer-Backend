@@ -4,6 +4,7 @@ import { createObserveModule } from "@nestjs/observe";
 import { AppController } from "./app.controller.js";
 import { AppService } from "./app.service.js";
 import { AwsModule } from "./aws/aws.module.js";
+import { PrismaModule } from "./database/prisma.module.js";
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -21,6 +22,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       serviceId: "fixer-backend",
     }),
     AwsModule,
+    PrismaModule,
   ],
   controllers: [AppController],
   providers: [AppService],
