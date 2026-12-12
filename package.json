@@ -17,8 +17,8 @@
     "start:dev": "nest start --watch",
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
-    "lint": "eslint src test --ext .ts --fix",
-    "lint:check": "eslint src test --ext .ts",
+    "lint": "eslint src test --fix",
+    "lint:check": "eslint src test",
     "pretest": "pnpm prisma:generate",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -42,7 +42,8 @@
     "dotenv": "^18.0.10",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
-    "swagger-ui-express": "^5.0.1"
+    "swagger-ui-express": "^5.0.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@nestjs/cli": "^12.0.0",

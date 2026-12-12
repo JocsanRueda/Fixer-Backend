@@ -1,3 +1,4 @@
+import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import { AppModule, ObserveInstrument } from "./app.module.js";
 import { SwaggerModule, DocumentBuilder } from "@nestjs/swagger";
@@ -7,6 +8,13 @@ async function bootstrap() {
     instrument: ObserveInstrument,
   });
   app.enableShutdownHooks();
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      forbidNonWhitelisted: true,
+      transform: true,
+    }),
+  );
   const config = new DocumentBuilder()
     .setTitle("Fixer API")
     .setDescription("The API description")
