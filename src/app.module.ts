@@ -5,7 +5,7 @@ import { validateEnv } from "./core/config/env.validation.js";
 import { AppController } from "./app.controller.js";
 import { AppService } from "./app.service.js";
 import { AwsModule } from "./aws/aws.module.js";
-import { PrismaModule } from "./database/prisma.module.js";
+import { CoreModule } from "./core/core.module.js";
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -24,7 +24,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       serviceId: "fixer-backend",
     }),
     AwsModule,
-    PrismaModule,
+    CoreModule,
   ],
   controllers: [AppController],
   providers: [AppService],
