@@ -99,6 +99,14 @@ $ pnpm run test:e2e
 $ pnpm run test:cov
 ```
 
+## Pull request checks
+
+The CI workflow runs lint, type checking, unit tests, a build, and a dependency
+audit on every pull request. The audit fails on high or critical vulnerabilities.
+The `CI quality` and `CI dependency audit` checks must both pass before merging
+into `main`. End-to-end tests are not part of CI; they require additional
+application services.
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
