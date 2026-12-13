@@ -1,0 +1,156 @@
+import { createHash, randomUUID } from "node:crypto";
+import { ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import { JwtService } from "@nestjs/jwt";
+import * as argon2 from "argon2";
+import { RedisService } from "../../../core/redis/redis.service.js";
+import { AuthRepository } from "./auth.repository.js";
+import { AuthTokensDto } from "./dto/auth-tokens.dto.js";
+import { LoginDto } from "./dto/login.dto.js";
+import { RegisterDto } from "./dto/register.dto.js";
+import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS } from "./auth.const.js";
+
+interface TokenPayload {
+  sub: string;
+  roles: string[];
+  typ: "access" | "refresh";
+  jti?: string;
+}
+
+const refreshKey = (userId: string, jti: string) => `auth:refresh:${userId}:${jti}`;
+const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+
+@Injectable()
+export class AuthService {
+  constructor(
+    private readonly authRepository: AuthRepository,
+    private readonly redis: RedisService,
+    private readonly jwt: JwtService,
+    private readonly config: ConfigService,
+  ) {}
+
+  async register(dto: RegisterDto): Promise<AuthTokensDto> {
+    const email = dto.email.trim().toLowerCase();
+
+    const existing = await this.authRepository.findEmailByAddress(email);
+    if (existing) {
+      throw new ConflictException("Email already registered");
+    }
+
+    const [role, status] = await Promise.all([
+      this.authRepository.findRoleByCode(dto.role),
+      this.authRepository.findUserStatusByCode("ACTIVE"),
+    ]);
+
+    if (!role || !status) {
+      throw new Error("IAM catalogs (roles / user_statuses) are not seeded");
+    }
+
+    const id = randomUUID();
+    const passwordHash = await argon2.hash(dto.password, { type: argon2.argon2id });
+
+    try {
+      await this.authRepository.createUser({
+        id,
+        publicCode: `U-${id.replaceAll("-", "").slice(0, 12).toUpperCase()}`,
+        passwordHash,
+        statusId: status.id,
+        email,
+        roleId: role.id,
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === "P2002") {
+        throw new ConflictException("Email already registered");
+      }
+      throw error;
+    }
+
+    return this.issueTokens(id, [role.code]);
+  }
+
+  async login(dto: LoginDto): Promise<AuthTokensDto> {
+    const email = dto.email.trim().toLowerCase();
+    const record = await this.authRepository.findUserForLoginByEmail(email);
+    const user = record?.users;
+
+    const valid = user ? await this.verifyPassword(user.password_hash, dto.password) : false;
+
+    if (!user || !valid || user.deleted_at || user.user_statuses.code !== "ACTIVE") {
+      throw new UnauthorizedException("Invalid credentials");
+    }
+
+    await this.authRepository.updateLastLogin(user.id, new Date());
+
+    return this.issueTokens(
+      user.id,
+      user.user_roles.map((ur) => ur.roles.code),
+    );
+  }
+
+  async refresh(refreshToken: string): Promise<AuthTokensDto> {
+    let payload: TokenPayload;
+    try {
+      payload = await this.jwt.verifyAsync<TokenPayload>(refreshToken, {
+        secret: this.secret(),
+      });
+    } catch {
+      throw new UnauthorizedException("Invalid refresh token");
+    }
+    if (payload.typ !== "refresh" || !payload.jti) {
+      throw new UnauthorizedException("Invalid refresh token");
+    }
+
+    // GETDEL makes the token single-use even under concurrent requests.
+    const storedHash = await this.redis.getdel(refreshKey(payload.sub, payload.jti));
+    if (!storedHash || storedHash !== sha256(refreshToken)) {
+      throw new UnauthorizedException("Invalid refresh token");
+    }
+
+    const user = await this.authRepository.findUserForRefreshById(payload.sub);
+    if (!user || user.deleted_at || user.user_statuses.code !== "ACTIVE") {
+      throw new UnauthorizedException("Invalid refresh token");
+    }
+
+    return this.issueTokens(
+      user.id,
+      user.user_roles.map((ur) => ur.roles.code),
+    );
+  }
+
+  private async verifyPassword(hash: string, password: string): Promise<boolean> {
+    try {
+      return await argon2.verify(hash, password);
+    } catch {
+      return false;
+    }
+  }
+
+  private secret(): string {
+    return this.config.getOrThrow<string>("JWT_SECRET");
+  }
+
+  private async issueTokens(userId: string, roles: string[]): Promise<AuthTokensDto> {
+    const secret = this.secret();
+    const jti = randomUUID();
+
+    const [accessToken, refreshToken] = await Promise.all([
+      this.jwt.signAsync({ sub: userId, roles, typ: "access" } satisfies TokenPayload, {
+        secret,
+        expiresIn: ACCESS_TOKEN_TTL_SECONDS,
+      }),
+      this.jwt.signAsync({ sub: userId, roles, typ: "refresh", jti } satisfies TokenPayload, {
+        secret,
+        expiresIn: REFRESH_TOKEN_TTL_SECONDS,
+      }),
+    ]);
+
+    await this.redis.set(
+      refreshKey(userId, jti),
+      sha256(refreshToken),
+      "EX",
+      REFRESH_TOKEN_TTL_SECONDS,
+    );
+
+    return { access_token: accessToken, refresh_token: refreshToken };
+  }
+}

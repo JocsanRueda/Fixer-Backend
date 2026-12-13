@@ -12,7 +12,7 @@ export class RedisService extends Redis implements OnModuleInit, OnModuleDestroy
       throw new Error("REDIS_URL must be configured");
     }
 
-    super(url, { maxRetriesPerRequest: null });
+    super(url, { maxRetriesPerRequest: null, lazyConnect: true });
   }
 
   async onModuleInit(): Promise<void> {
