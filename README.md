@@ -49,9 +49,29 @@ pnpm prisma:generate
 
 Build, typecheck, and the standard test commands generate the client
 automatically. The application connects at startup and fails if `DATABASE_URL`
-is missing or the database is unreachable. The Prisma schema currently has no
-models or migrations; this setup does not modify the existing database.
+is missing or the database is unreachable. The existing database must already
+contain the schemas, constraints, PostGIS extension and triggers represented by
+the Prisma schema; this repository does not provide migrations for them.
 Import `PrismaModule` in a Nest module to inject `PrismaService`.
+
+## Development seed
+
+Only run the seed against a dedicated development database: it creates an admin,
+two synthetic approved workers and real wallet ledger credits. Set `DATABASE_URL`,
+`DNI_HASH_PEPPER` (at least 16 characters), `SEED_ADMIN_PASSWORD` and
+`SEED_WORKER_PASSWORD` (at least 12 characters each), then run:
+
+```bash
+pnpm prisma:generate
+pnpm exec prisma db seed
+```
+
+The admin is `admin@fixer.hn`; the workers are `worker-1@seed.fixer.hn`
+and `worker-2@seed.fixer.hn`. Passwords are set only when the users are created,
+not reset on subsequent runs. Keep the same DNI pepper between runs. Existing
+ledger credits are never updated or duplicated. Conflicting existing catalog
+IDs, emails, documents or active commission policies cause the transaction to
+fail rather than overwrite unrelated records.
 
 ## Compile and run the project
 
