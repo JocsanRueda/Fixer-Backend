@@ -45,7 +45,7 @@ async function main(): Promise<void> {
         });
         const currency = await tx.currencies.upsert({
           where: { iso: "HNL" },
-          create: { id: 340n, iso: "HNL", name: "Lempira", symbol: "L", minor_unit: 2 },
+          create: { id: 340n, iso: "HNL", name: "Lempira", symbol: "L", minorUnit: 2 },
           update: {},
         });
         await tx.languages.upsert({
@@ -54,13 +54,13 @@ async function main(): Promise<void> {
           update: {},
         });
         const region = await tx.regions.upsert({
-          where: { country_id_name: { country_id: country.id, name: "Francisco Morazán" } },
-          create: { country_id: country.id, name: "Francisco Morazán" },
+          where: { countryId_name: { countryId: country.id, name: "Francisco Morazán" } },
+          create: { countryId: country.id, name: "Francisco Morazán" },
           update: {},
         });
         const city = await tx.cities.upsert({
-          where: { region_id_name: { region_id: region.id, name: "Distrito Central" } },
-          create: { region_id: region.id, name: "Distrito Central" },
+          where: { regionId_name: { regionId: region.id, name: "Distrito Central" } },
+          create: { regionId: region.id, name: "Distrito Central" },
           update: {},
         });
 
@@ -68,47 +68,47 @@ async function main(): Promise<void> {
           tx.roles.upsert({ where: { code: item.code }, create: item, update: {} }),
         );
         await seedCatalog(["ACTIVE"], (item) =>
-          tx.user_statuses.upsert({ where: { code: item.code }, create: item, update: {} }),
+          tx.userStatuses.upsert({ where: { code: item.code }, create: item, update: {} }),
         );
         await seedCatalog(["DNI"], (item) =>
-          tx.document_types.upsert({ where: { code: item.code }, create: item, update: {} }),
+          tx.documentTypes.upsert({ where: { code: item.code }, create: item, update: {} }),
         );
         await seedCatalog(["PENDING", "APPROVED", "REJECTED", "BANNED"], (item) =>
-          tx.verification_statuses.upsert({
+          tx.verificationStatuses.upsert({
             where: { code: item.code },
             create: item,
             update: {},
           }),
         );
         await seedCatalog(["R2"], (item) =>
-          tx.storage_providers.upsert({ where: { code: item.code }, create: item, update: {} }),
+          tx.storageProviders.upsert({ where: { code: item.code }, create: item, update: {} }),
         );
         await seedCatalog(["ACTIVE", "SUSPENDED", "CLOSED"], (item) =>
-          tx.account_statuses.upsert({ where: { code: item.code }, create: item, update: {} }),
+          tx.accountStatuses.upsert({ where: { code: item.code }, create: item, update: {} }),
         );
         await seedCatalog(["CREDIT", "DEBIT"], (item) =>
-          tx.transaction_directions.upsert({
+          tx.transactionDirections.upsert({
             where: { code: item.code },
             create: item,
             update: {},
           }),
         );
         await seedCatalog(["TOPUP", "COMMISSION_DEBIT", "REFUND", "ADJUSTMENT"], (item) =>
-          tx.transaction_types.upsert({ where: { code: item.code }, create: item, update: {} }),
+          tx.transactionTypes.upsert({ where: { code: item.code }, create: item, update: {} }),
         );
         await seedCatalog(["ASSIGNMENT", "TOPUP_REQUEST", "DISPUTE", "MANUAL_ADJUSTMENT"], (item) =>
-          tx.reference_types.upsert({ where: { code: item.code }, create: item, update: {} }),
+          tx.referenceTypes.upsert({ where: { code: item.code }, create: item, update: {} }),
         );
         await seedCatalog(["OPEN", "ASSIGNED", "COMPLETED", "CANCELLED"], (item) =>
-          tx.job_statuses.upsert({ where: { code: item.code }, create: item, update: {} }),
+          tx.jobStatuses.upsert({ where: { code: item.code }, create: item, update: {} }),
         );
         await seedCatalog(["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN", "SUPERSEDED"], (item) =>
-          tx.offer_statuses.upsert({ where: { code: item.code }, create: item, update: {} }),
+          tx.offerStatuses.upsert({ where: { code: item.code }, create: item, update: {} }),
         );
         await seedCatalog(
           ["ASSIGNED", "ON_THE_WAY", "IN_PROGRESS", "PAUSED_FOR_DAY", "COMPLETED", "CANCELLED"],
           (item) =>
-            tx.assignment_statuses.upsert({ where: { code: item.code }, create: item, update: {} }),
+            tx.assignmentStatuses.upsert({ where: { code: item.code }, create: item, update: {} }),
         );
 
         const categories = [
@@ -128,36 +128,36 @@ async function main(): Promise<void> {
             update: { name, active: true },
           });
         }
-        await tx.commission_policies.upsert({
+        await tx.commissionPolicies.upsert({
           where: { name: "Seed: comisión estándar" },
           create: {
             name: "Seed: comisión estándar",
-            base_rate: new Prisma.Decimal("0.1000"),
-            promo_jobs: 5,
-            promo_rate: new Prisma.Decimal("0.0000"),
-            valid_from: new Date("2020-01-01T00:00:00.000Z"),
+            baseRate: new Prisma.Decimal("0.1000"),
+            promoJobs: 5,
+            promoRate: new Prisma.Decimal("0.0000"),
+            validFrom: new Date("2020-01-01T00:00:00.000Z"),
             active: true,
           },
           update: {
-            base_rate: new Prisma.Decimal("0.1000"),
-            promo_jobs: 5,
-            promo_rate: new Prisma.Decimal("0.0000"),
+            baseRate: new Prisma.Decimal("0.1000"),
+            promoJobs: 5,
+            promoRate: new Prisma.Decimal("0.0000"),
             active: true,
-            valid_from: new Date("2020-01-01T00:00:00.000Z"),
-            valid_to: null,
+            validFrom: new Date("2020-01-01T00:00:00.000Z"),
+            validTo: null,
           },
         });
 
         const [activeUser, adminRole, workerRole, dniType, approved, activeAccount, credit, topup] =
           await Promise.all([
-            tx.user_statuses.findUniqueOrThrow({ where: { code: "ACTIVE" } }),
+            tx.userStatuses.findUniqueOrThrow({ where: { code: "ACTIVE" } }),
             tx.roles.findUniqueOrThrow({ where: { code: "ADMIN" } }),
             tx.roles.findUniqueOrThrow({ where: { code: "WORKER" } }),
-            tx.document_types.findUniqueOrThrow({ where: { code: "DNI" } }),
-            tx.verification_statuses.findUniqueOrThrow({ where: { code: "APPROVED" } }),
-            tx.account_statuses.findUniqueOrThrow({ where: { code: "ACTIVE" } }),
-            tx.transaction_directions.findUniqueOrThrow({ where: { code: "CREDIT" } }),
-            tx.transaction_types.findUniqueOrThrow({ where: { code: "TOPUP" } }),
+            tx.documentTypes.findUniqueOrThrow({ where: { code: "DNI" } }),
+            tx.verificationStatuses.findUniqueOrThrow({ where: { code: "APPROVED" } }),
+            tx.accountStatuses.findUniqueOrThrow({ where: { code: "ACTIVE" } }),
+            tx.transactionDirections.findUniqueOrThrow({ where: { code: "CREDIT" } }),
+            tx.transactionTypes.findUniqueOrThrow({ where: { code: "TOPUP" } }),
           ]);
 
         const users = [
@@ -202,69 +202,69 @@ async function main(): Promise<void> {
             where: { id: user.id },
             create: {
               id: user.id,
-              public_code: user.publicCode,
-              password_hash: user.passwordHash,
-              status_id: activeUser.id,
-              preferred_language_code: "es",
+              publicCode: user.publicCode,
+              passwordHash: user.passwordHash,
+              statusId: activeUser.id,
+              preferred_languageCode: "es",
             },
             update: {},
           });
-          const email = await tx.user_emails.upsert({
+          const email = await tx.userEmails.upsert({
             where: { email: user.email },
-            create: { user_id: user.id, email: user.email, is_primary: true, is_verified: true },
+            create: { userId: user.id, email: user.email, isPrimary: true, isVerified: true },
             update: {},
           });
-          if (email.user_id !== user.id) {
+          if (email.userId !== user.id) {
             throw new Error(`Seed email ${user.email} belongs to another user`);
           }
-          await tx.user_profiles.upsert({
-            where: { user_id: user.id },
-            create: { user_id: user.id, first_name: user.firstName, last_name: user.lastName },
+          await tx.userProfiles.upsert({
+            where: { userId: user.id },
+            create: { userId: user.id, firstName: user.firstName, lastName: user.lastName },
             update: {},
           });
-          await tx.user_roles.upsert({
-            where: { user_id_role_id: { user_id: user.id, role_id: user.roleId } },
-            create: { user_id: user.id, role_id: user.roleId },
+          await tx.userRoles.upsert({
+            where: { userId_roleId: { userId: user.id, roleId: user.roleId } },
+            create: { userId: user.id, roleId: user.roleId },
             update: {},
           });
           if (!user.dni) continue;
 
           const numberHash = createHmac("sha256", pepper).update(user.dni).digest("hex");
           const document = await tx.documents.findFirst({
-            where: { user_id: user.id, is_unique_valid: true },
+            where: { userId: user.id, is_uniqueValid: true },
           });
-          if (document && document.number_hash !== numberHash) {
+          if (document && document.numberHash !== numberHash) {
             throw new Error(`Seed document mismatch for ${user.publicCode}; check DNI_HASH_PEPPER`);
           }
           await tx.documents.upsert({
             where: { id: document?.id ?? 0n },
             create: {
-              user_id: user.id,
-              country_id: country.id,
-              document_type_id: dniType.id,
-              number_hash: numberHash,
-              number_last4: user.dni.slice(-4),
-              verification_status_id: approved.id,
-              is_unique_valid: true,
-              verified_at: new Date("2020-01-01T00:00:00.000Z"),
+              userId: user.id,
+              countryId: country.id,
+              documentTypeId: dniType.id,
+              numberHash: numberHash,
+              numberLast4: user.dni.slice(-4),
+              verificationStatusId: approved.id,
+              is_uniqueValid: true,
+              verifiedAt: new Date("2020-01-01T00:00:00.000Z"),
             },
             update: {
-              country_id: country.id,
-              document_type_id: dniType.id,
-              number_last4: user.dni.slice(-4),
-              verification_status_id: approved.id,
-              is_unique_valid: true,
+              countryId: country.id,
+              document_typeId: dniType.id,
+              numberLast4: user.dni.slice(-4),
+              verification_statusId: approved.id,
+              is_uniqueValid: true,
             },
           });
           await tx.workers.upsert({
-            where: { user_id: user.id },
+            where: { userId: user.id },
             create: {
-              user_id: user.id,
-              base_city_id: city.id,
+              userId: user.id,
+              base_cityId: city.id,
               available: true,
-              onboarding_completed: true,
+              onboardingCompleted: true,
             },
-            update: { base_city_id: city.id, available: true, onboarding_completed: true },
+            update: { base_cityId: city.id, available: true, onboardingCompleted: true },
           });
           await tx.$executeRaw`
             UPDATE marketplace.workers
@@ -272,37 +272,37 @@ async function main(): Promise<void> {
             WHERE user_id = ${user.id}::uuid
           `;
           const account = await tx.accounts.upsert({
-            where: { user_id_currency_id: { user_id: user.id, currency_id: currency.id } },
+            where: { userId_currencyId: { userId: user.id, currencyId: currency.id } },
             create: {
               id: randomUUID(),
-              user_id: user.id,
-              currency_id: currency.id,
-              status_id: activeAccount.id,
+              userId: user.id,
+              currencyId: currency.id,
+              statusId: activeAccount.id,
             },
-            update: { status_id: activeAccount.id },
+            update: { statusId: activeAccount.id },
           });
           await tx.$queryRaw`SELECT id FROM wallet.accounts WHERE id = ${account.id}::uuid FOR UPDATE`;
-          const entry = await tx.ledger_entries.findFirst({
-            where: { idempotency_key: user.key },
+          const entry = await tx.ledgerEntries.findFirst({
+            where: { idempotencyKey: user.key },
           });
           if (entry) {
             if (
-              entry.account_id !== account.id ||
-              entry.type_id !== topup.id ||
-              entry.direction_id !== credit.id ||
+              entry.accountId !== account.id ||
+              entry.typeId !== topup.id ||
+              entry.directionId !== credit.id ||
               !entry.amount.equals("500.00")
             ) {
               throw new Error(`Seed ledger entry ${user.key} has unexpected contents`);
             }
           } else {
-            await tx.ledger_entries.create({
+            await tx.ledgerEntries.create({
               data: {
                 id: randomUUID(),
-                account_id: account.id,
-                type_id: topup.id,
-                direction_id: credit.id,
+                accountId: account.id,
+                typeId: topup.id,
+                directionId: credit.id,
                 amount: new Prisma.Decimal("500.00"),
-                idempotency_key: user.key,
+                idempotencyKey: user.key,
                 description: "Recarga inicial de seed",
               },
             });
