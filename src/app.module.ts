@@ -7,6 +7,7 @@ import { AppService } from "./app.service.js";
 import { AwsModule } from "./aws/aws.module.js";
 import { CoreModule } from "./core/core.module.js";
 import { AuthModule } from "./modules/iam/auth/auth.module.js";
+import { UsersModule } from "./modules/iam/users/users.module.js";
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -27,6 +28,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AwsModule,
     CoreModule,
     AuthModule,
+    UsersModule,
   ],
   controllers: [AppController],
   providers: [AppService],

@@ -3,12 +3,16 @@ import { ConflictException, Injectable, UnauthorizedException } from "@nestjs/co
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import * as argon2 from "argon2";
+import { isUUID } from "class-validator";
 import { RedisService } from "../../../core/redis/redis.service.js";
 import { AuthRepository } from "./auth.repository.js";
+import { isRole } from "./authenticated-user.js";
+
 import { AuthTokensDto } from "./dto/auth-tokens.dto.js";
 import { LoginDto } from "./dto/login.dto.js";
 import { RegisterDto } from "./dto/register.dto.js";
 import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS } from "./auth.const.js";
+import { AuthenticatedUser } from "./types/auth-user.js";
 
 interface TokenPayload {
   sub: string;
@@ -28,6 +32,39 @@ export class AuthService {
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
   ) {}
+
+  async authenticateAccessToken(token: string): Promise<AuthenticatedUser> {
+    const secret = this.secret();
+
+    let payload: { sub?: unknown; typ?: unknown; exp?: unknown };
+
+    try {
+      payload = await this.jwt.verifyAsync(token, { secret, algorithms: ["HS256"] });
+    } catch {
+      throw new UnauthorizedException();
+    }
+
+    if (
+      !payload ||
+      payload.typ !== "access" ||
+      typeof payload.sub !== "string" ||
+      !isUUID(payload.sub) ||
+      typeof payload.exp !== "number" ||
+      !Number.isFinite(payload.exp)
+    ) {
+      throw new UnauthorizedException();
+    }
+    const user = await this.authRepository.findUserForRefreshById(payload.sub);
+
+    if (!user || user.deletedAt || user.userStatuses.code !== "ACTIVE") {
+      throw new UnauthorizedException();
+    }
+
+    return {
+      id: user.id,
+      roles: user.userRoles.map((entry) => entry.roles.code).filter(isRole),
+    };
+  }
 
   async register(dto: RegisterDto): Promise<AuthTokensDto> {
     const email = dto.email.trim().toLowerCase();
@@ -73,9 +110,9 @@ export class AuthService {
     const record = await this.authRepository.findUserForLoginByEmail(email);
     const user = record?.users;
 
-    const valid = user ? await this.verifyPassword(user.password_hash, dto.password) : false;
+    const valid = user ? await this.verifyPassword(user.passwordHash, dto.password) : false;
 
-    if (!user || !valid || user.deleted_at || user.user_statuses.code !== "ACTIVE") {
+    if (!user || !valid || user.deletedAt || user.userStatuses.code !== "ACTIVE") {
       throw new UnauthorizedException("Invalid credentials");
     }
 
@@ -83,7 +120,7 @@ export class AuthService {
 
     return this.issueTokens(
       user.id,
-      user.user_roles.map((ur) => ur.roles.code),
+      user.userRoles.map((ur) => ur.roles.code),
     );
   }
 
@@ -107,13 +144,13 @@ export class AuthService {
     }
 
     const user = await this.authRepository.findUserForRefreshById(payload.sub);
-    if (!user || user.deleted_at || user.user_statuses.code !== "ACTIVE") {
+    if (!user || user.deletedAt || user.userStatuses.code !== "ACTIVE") {
       throw new UnauthorizedException("Invalid refresh token");
     }
 
     return this.issueTokens(
       user.id,
-      user.user_roles.map((ur) => ur.roles.code),
+      user.userRoles.map((ur) => ur.roles.code),
     );
   }
 
@@ -151,6 +188,6 @@ export class AuthService {
       REFRESH_TOKEN_TTL_SECONDS,
     );
 
-    return { access_token: accessToken, refresh_token: refreshToken };
+    return { accessToken: accessToken, refreshToken: refreshToken };
   }
 }

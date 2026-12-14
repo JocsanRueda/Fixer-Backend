@@ -73,6 +73,21 @@ ledger credits are never updated or duplicated. Conflicting existing catalog
 IDs, emails, documents or active commission policies cause the transaction to
 fail rather than overwrite unrelated records.
 
+## Authentication and user profile
+
+Send the access token returned by `/auth/login`, `/auth/register`, or
+`/auth/refresh` as `Authorization: Bearer <access_token>`. Private routes use
+`JwtAuthGuard`; role-restricted routes should also use `RolesGuard` after it
+and declare roles with, for example, `@Roles("WORKER", "ADMIN")`. Supported
+roles are `CLIENT`, `WORKER`, and `ADMIN`. Roles and active status are checked
+against IAM on every request; refresh tokens cannot access routes.
+
+`GET /users/me` returns the authenticated user's base data and `user_profiles`
+(which is `null` until created). `PATCH /users/me` accepts `first_name`,
+`last_name`, `date_of_birth` (`YYYY-MM-DD` or `null`), and `gender` (string or
+`null`). Both names are required when creating a profile; subsequent updates
+may include any subset. No other user's ID can be supplied.
+
 ## Compile and run the project
 
 ```bash
