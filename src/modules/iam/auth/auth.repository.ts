@@ -15,7 +15,7 @@ export class AuthRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   findEmailByAddress(email: string) {
-    return this.prisma.user_emails.findUnique({ where: { email } });
+    return this.prisma.userEmails.findUnique({ where: { email } });
   }
 
   findRoleByCode(code: string) {
@@ -23,27 +23,27 @@ export class AuthRepository {
   }
 
   findUserStatusByCode(code: string) {
-    return this.prisma.user_statuses.findUnique({ where: { code } });
+    return this.prisma.userStatuses.findUnique({ where: { code } });
   }
 
   createUser(input: CreateUserInput) {
     return this.prisma.users.create({
       data: {
         id: input.id,
-        public_code: input.publicCode,
-        password_hash: input.passwordHash,
-        status_id: input.statusId,
-        user_emails: { create: { email: input.email, is_primary: true } },
-        user_roles: { create: { role_id: input.roleId } },
+        publicCode: input.publicCode,
+        passwordHash: input.passwordHash,
+        statusId: input.statusId,
+        userEmails: { create: { email: input.email, isPrimary: true } },
+        userRoles: { create: { roleId: input.roleId } },
       },
     });
   }
 
   findUserForLoginByEmail(email: string) {
-    return this.prisma.user_emails.findUnique({
+    return this.prisma.userEmails.findUnique({
       where: { email },
       include: {
-        users: { include: { user_roles: { include: { roles: true } }, user_statuses: true } },
+        users: { include: { userRoles: { include: { roles: true } }, userStatuses: true } },
       },
     });
   }
@@ -51,14 +51,14 @@ export class AuthRepository {
   updateLastLogin(userId: string, lastLoginAt: Date) {
     return this.prisma.users.update({
       where: { id: userId },
-      data: { last_login_at: lastLoginAt },
+      data: { lastLoginAt: lastLoginAt },
     });
   }
 
   findUserForRefreshById(userId: string) {
     return this.prisma.users.findUnique({
       where: { id: userId },
-      include: { user_roles: { include: { roles: true } }, user_statuses: true },
+      include: { userRoles: { include: { roles: true } }, userStatuses: true },
     });
   }
 }

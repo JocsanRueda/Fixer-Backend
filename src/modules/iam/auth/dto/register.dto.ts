@@ -1,7 +1,6 @@
 import { ApiProperty } from "@nestjs/swagger";
 import { IsEmail, IsIn, IsString, MaxLength, MinLength } from "class-validator";
-
-export const REGISTRABLE_ROLES = ["CLIENT", "WORKER"] as const;
+import { REGISTRABLE_ROLES } from "../auth.const.js";
 
 export type RegistrableRole = (typeof REGISTRABLE_ROLES)[number];
 
