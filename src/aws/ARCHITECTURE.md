@@ -1,4 +1,7 @@
 /**
+ * Aviso: la configuración de S3 en producción descrita abajo está desactualizada.
+ * Consulta ../../README.md#storage-configuration; el emulador conserva su configuración.
+ *
  * Arquitectura AWS Emulator Integration
  * 
  * FLUJO DE CONFIGURACIÓN:

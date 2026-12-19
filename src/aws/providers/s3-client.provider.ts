@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 import { S3Client } from "@aws-sdk/client-s3";
-import { AwsConfigService } from "../aws-config.service.js";
+import { AwsClientConfig, AwsConfigService } from "../aws-config.service.js";
 
 /**
  * Provider for S3Client instances.
@@ -10,7 +11,10 @@ import { AwsConfigService } from "../aws-config.service.js";
 export class S3ClientProvider {
   private s3Client: S3Client | null = null;
 
-  constructor(private awsConfigService: AwsConfigService) {}
+  constructor(
+    private awsConfigService: AwsConfigService,
+    private configService: ConfigService,
+  ) {}
 
   /**
    * Get or create S3Client instance.
@@ -18,7 +22,16 @@ export class S3ClientProvider {
    */
   getClient(): S3Client {
     if (!this.s3Client) {
-      const config = this.awsConfigService.getClientConfig();
+      const config: AwsClientConfig = this.awsConfigService.isEmulatorActive()
+        ? this.awsConfigService.getClientConfig()
+        : {
+            region: this.configService.getOrThrow<string>("STORAGE_REGION"),
+            endpoint: this.configService.getOrThrow<string>("STORAGE_ENDPOINT"),
+            credentials: {
+              accessKeyId: this.configService.getOrThrow<string>("STORAGE_ACCESS_KEY_ID"),
+              secretAccessKey: this.configService.getOrThrow<string>("STORAGE_SECRET_ACCESS_KEY"),
+            },
+          };
       this.s3Client = new S3Client({
         region: config.region,
         ...(config.endpoint && { endpoint: config.endpoint }),

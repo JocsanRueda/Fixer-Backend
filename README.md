@@ -52,7 +52,41 @@ automatically. The application connects at startup and fails if `DATABASE_URL`
 is missing or the database is unreachable. The existing database must already
 contain the schemas, constraints, PostGIS extension and triggers represented by
 the Prisma schema; this repository does not provide migrations for them.
-Import `PrismaModule` in a Nest module to inject `PrismaService`.
+`PrismaService` is provided once by the global `CoreModule`; import its class
+from `src/core/prisma/prisma.service.ts` when injecting it.
+
+## Storage configuration
+
+The application requires the following environment variables at startup, even
+when the AWS emulator is enabled. Use actual credentials supplied securely by
+your storage provider; do not commit them.
+
+```env
+STORAGE_ENDPOINT=https://account-id.r2.cloudflarestorage.com
+STORAGE_REGION=auto
+STORAGE_BUCKET=private-documents
+STORAGE_ACCESS_KEY_ID=replace-me
+STORAGE_SECRET_ACCESS_KEY=replace-me
+STORAGE_UPLOAD_TTL_SECONDS=300
+STORAGE_DOWNLOAD_TTL_SECONDS=120
+```
+
+For AWS S3, set the endpoint and region for the bucket instead. Both signing
+TTLs are required integer seconds from 1 to 604800; short expirations are
+recommended. R2/S3 buckets holding KYC documents must not be public.
+
+`AWS_EMULATOR_ENABLED=true` continues to use the existing emulator endpoint,
+region and credentials for S3 and DynamoDB. When disabled, the S3 provider
+uses the `STORAGE_*` endpoint, region and credentials; DynamoDB keeps its
+existing AWS configuration. The S3 client is reused through `AwsModule`.
+
+The DynamoDB provider remains an unused integration template, not a KYC
+dependency. `files.controller.example.ts` is an unregistered example that
+passes file contents through NestJS; it must not be used for KYC. Storage's
+existing binary upload/download methods are likewise not KYC APIs. KYC must
+use short-lived presigned URLs for direct client-to-storage transfers; the
+presigner dependency is installed, but KYC signing endpoints are not yet
+implemented.
 
 ## Development seed
 

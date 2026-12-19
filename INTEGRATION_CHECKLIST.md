@@ -1,5 +1,8 @@
 # ✅ AWS Emulator Integration - Checklist de Integración
 
+> Esta lista es histórica. Consulta [Storage configuration](./README.md#storage-configuration)
+> para la configuración actual; los ejemplos de archivos no son aptos para KYC.
+
 ## Fase 1: Verificación Inicial ✓ COMPLETADA
 
 - [x] Dependencias instaladas

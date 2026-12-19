@@ -1,5 +1,8 @@
 # 🚀 AWS Emulator Integration - Quick Start
 
+> Consulta [Storage configuration](./README.md#storage-configuration) para las
+> variables obligatorias actuales. Los ejemplos de archivos no son aptos para KYC.
+
 ## 1️⃣ Setup Inicial (3 minutos)
 
 ### Verificar que todo está listo

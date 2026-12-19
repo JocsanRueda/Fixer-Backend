@@ -1,5 +1,9 @@
 # AWS Emulator Integration Guide
 
+> Para la configuración actual de S3/R2 y las variables obligatorias, consulta
+> [Storage configuration](../../README.md#storage-configuration). Los ejemplos
+> de archivos de esta guía no son aptos para documentos KYC.
+
 ## Overview
 
 Este módulo proporciona una integración profesional con AWS Emulator local y AWS SDK v3, con soporte automático para certificados autofirmados en entornos de desarrollo.
