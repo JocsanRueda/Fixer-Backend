@@ -20,7 +20,7 @@ export class StorageService {
         `S3 Storage initialized with emulator at ${this.awsConfigService.getEmulatorEndpoint()}`,
       );
     } else {
-      this.logger.debug("S3 Storage initialized with AWS production endpoint");
+      this.logger.debug("S3 Storage initialized with configured storage endpoint");
     }
   }
 

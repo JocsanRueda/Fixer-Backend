@@ -1,5 +1,8 @@
 # 📑 Índice de Documentación - AWS Emulator Integration
 
+> Para la configuración vigente de S3/R2, consulta
+> [Storage configuration](./README.md#storage-configuration).
+
 ## 🚀 Comienza Aquí (5 minutos)
 
 **→ [`QUICKSTART.md`](./QUICKSTART.md)**

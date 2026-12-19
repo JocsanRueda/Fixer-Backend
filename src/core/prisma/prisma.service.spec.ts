@@ -1,4 +1,5 @@
 import { ConfigService } from "@nestjs/config";
+import { Pool } from "pg";
 import { PrismaService } from "./prisma.service.js";
 
 describe("PrismaService", () => {
@@ -10,21 +11,22 @@ describe("PrismaService", () => {
     }
   });
 
-  it("connects on initialization and disconnects on shutdown", async () => {
+  it("connects on initialization and closes Prisma and the pool on shutdown", async () => {
     const config = new ConfigService({
       DATABASE_URL: "postgresql://user:password@localhost:5432/database",
     });
+    const end = vi.spyOn(Pool.prototype, "end").mockResolvedValue(undefined);
     const service = new PrismaService(config);
     const connect = vi.spyOn(service, "$connect").mockResolvedValue(undefined);
-    const query = vi.spyOn(service, "$queryRaw").mockResolvedValue([{ "?column?": 1 }]);
     const disconnect = vi.spyOn(service, "$disconnect").mockResolvedValue(undefined);
 
     await service.onModuleInit();
     await service.onModuleDestroy();
 
     expect(connect).toHaveBeenCalledOnce();
-    expect(query).toHaveBeenCalledOnce();
     expect(disconnect).toHaveBeenCalledOnce();
+    expect(end).toHaveBeenCalledOnce();
+    end.mockRestore();
   });
 
   it("propagates connection failures", async () => {
@@ -33,9 +35,9 @@ describe("PrismaService", () => {
     });
     const service = new PrismaService(config);
     const error = new Error("connection failed");
-    vi.spyOn(service, "$connect").mockResolvedValue(undefined);
-    vi.spyOn(service, "$queryRaw").mockRejectedValue(error);
+    vi.spyOn(service, "$connect").mockRejectedValue(error);
 
     await expect(service.onModuleInit()).rejects.toThrow(error);
+    await service.onModuleDestroy();
   });
 });

@@ -7,6 +7,13 @@ const validEnv = {
   REDIS_URL: "redis://localhost:6379",
   JWT_SECRET: "a-secure-jwt-secret-with-at-least-32-characters",
   DNI_HASH_PEPPER: "a-secure-dni-pepper",
+  STORAGE_ENDPOINT: "https://storage.example.com",
+  STORAGE_REGION: "auto",
+  STORAGE_BUCKET: "kyc-documents",
+  STORAGE_ACCESS_KEY_ID: "test-access-key",
+  STORAGE_SECRET_ACCESS_KEY: "test-secret-key",
+  STORAGE_UPLOAD_TTL_SECONDS: "300",
+  STORAGE_DOWNLOAD_TTL_SECONDS: "120",
 };
 
 describe("validateEnv", () => {
@@ -15,6 +22,8 @@ describe("validateEnv", () => {
 
     expect(config.PORT).toBe(3000);
     expect(config.JWT_EXPIRES_IN).toBe("15m");
+    expect(config.STORAGE_UPLOAD_TTL_SECONDS).toBe(300);
+    expect(config.STORAGE_DOWNLOAD_TTL_SECONDS).toBe(120);
   });
 
   it("rejects database URLs that do not use port 5432", () => {
@@ -30,5 +39,41 @@ describe("validateEnv", () => {
     expect(() => validateEnv({ ...validEnv, REDIS_URL: "http://localhost:6379" })).toThrow();
     expect(() => validateEnv({ ...validEnv, JWT_SECRET: "too-short" })).toThrow();
     expect(() => validateEnv({ ...validEnv, DNI_HASH_PEPPER: "short" })).toThrow();
+  });
+
+  it("reports missing pepper and storage variables", () => {
+    for (const key of [
+      "DNI_HASH_PEPPER",
+      "STORAGE_ENDPOINT",
+      "STORAGE_REGION",
+      "STORAGE_BUCKET",
+      "STORAGE_ACCESS_KEY_ID",
+      "STORAGE_SECRET_ACCESS_KEY",
+      "STORAGE_UPLOAD_TTL_SECONDS",
+      "STORAGE_DOWNLOAD_TTL_SECONDS",
+    ] as const) {
+      expect(() => validateEnv({ ...validEnv, [key]: undefined })).toThrow(key);
+    }
+  });
+
+  it("rejects invalid storage endpoints, blank fields and invalid signing TTLs", () => {
+    for (const endpoint of ["not-a-url", "ftp://storage.example.com"]) {
+      expect(() => validateEnv({ ...validEnv, STORAGE_ENDPOINT: endpoint })).toThrow(
+        "STORAGE_ENDPOINT",
+      );
+    }
+    for (const key of [
+      "STORAGE_REGION",
+      "STORAGE_BUCKET",
+      "STORAGE_ACCESS_KEY_ID",
+      "STORAGE_SECRET_ACCESS_KEY",
+    ] as const) {
+      expect(() => validateEnv({ ...validEnv, [key]: " " })).toThrow(key);
+    }
+    for (const key of ["STORAGE_UPLOAD_TTL_SECONDS", "STORAGE_DOWNLOAD_TTL_SECONDS"] as const) {
+      for (const value of ["", "0", "-1", "1.5", "604801", "invalid"]) {
+        expect(() => validateEnv({ ...validEnv, [key]: value })).toThrow(key);
+      }
+    }
   });
 });

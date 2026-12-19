@@ -18,6 +18,18 @@ const envSchema = z.object({
   JWT_SECRET: z.string().min(32),
   JWT_EXPIRES_IN: z.string().default("15m"),
   DNI_HASH_PEPPER: z.string().min(16),
+  STORAGE_ENDPOINT: z
+    .string()
+    .url()
+    .refine((value) => /^https?:\/\//i.test(value), {
+      message: "STORAGE_ENDPOINT must use http or https.",
+    }),
+  STORAGE_REGION: z.string().trim().min(1),
+  STORAGE_BUCKET: z.string().trim().min(1),
+  STORAGE_ACCESS_KEY_ID: z.string().trim().min(1),
+  STORAGE_SECRET_ACCESS_KEY: z.string().trim().min(1),
+  STORAGE_UPLOAD_TTL_SECONDS: z.coerce.number().int().min(1).max(604800),
+  STORAGE_DOWNLOAD_TTL_SECONDS: z.coerce.number().int().min(1).max(604800),
 });
 
 export function validateEnv(config: Record<string, unknown>) {
