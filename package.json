@@ -25,7 +25,8 @@
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "pretest:e2e": "pnpm prisma:generate",
-    "test:e2e": "vitest run --config ./vitest.config.e2e.ts"
+    "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
+    "start:dev:local": "bash scripts/dev-with-emulator.sh"
   },
   "dependencies": {
     "@aws-sdk/client-dynamodb": "^3.1178.0",

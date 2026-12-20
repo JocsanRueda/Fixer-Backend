@@ -34,6 +34,8 @@ export class S3ClientProvider {
           };
       this.s3Client = new S3Client({
         region: config.region,
+        // Presigned PUTs do not contain the body, so an automatic checksum would sign an empty body.
+        requestChecksumCalculation: "WHEN_REQUIRED",
         ...(config.endpoint && { endpoint: config.endpoint }),
         ...(config.credentials && { credentials: config.credentials }),
         ...(config.requestHandler && { requestHandler: config.requestHandler }),
