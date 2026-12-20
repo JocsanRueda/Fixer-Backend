@@ -8,6 +8,7 @@ import { AwsModule } from "./aws/aws.module.js";
 import { CoreModule } from "./core/core.module.js";
 import { AuthModule } from "./modules/iam/auth/auth.module.js";
 import { UsersModule } from "./modules/iam/users/users.module.js";
+import { KycModule } from "./modules/kyc/kyc.module.js";
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -29,6 +30,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     CoreModule,
     AuthModule,
     UsersModule,
+    KycModule,
   ],
   controllers: [AppController],
   providers: [AppService],

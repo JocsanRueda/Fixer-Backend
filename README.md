@@ -67,13 +67,16 @@ STORAGE_REGION=auto
 STORAGE_BUCKET=private-documents
 STORAGE_ACCESS_KEY_ID=replace-me
 STORAGE_SECRET_ACCESS_KEY=replace-me
+STORAGE_PROVIDER_CODE=R2
 STORAGE_UPLOAD_TTL_SECONDS=300
 STORAGE_DOWNLOAD_TTL_SECONDS=120
 ```
 
-For AWS S3, set the endpoint and region for the bucket instead. Both signing
-TTLs are required integer seconds from 1 to 604800; short expirations are
-recommended. R2/S3 buckets holding KYC documents must not be public.
+For AWS S3, set the endpoint and region for the bucket and set the provider
+code to `S3`. The provider code must match `kyc.storage_providers`; it is
+required outside the emulator and defaults to `S3` in emulator mode. Upload
+and download TTLs are required integer seconds from 1 to 300 and 1 to 120,
+respectively. R2/S3 buckets holding KYC documents must not be public.
 
 `AWS_EMULATOR_ENABLED=true` continues to use the existing emulator endpoint,
 region and credentials for S3 and DynamoDB. When disabled, the S3 provider
@@ -84,9 +87,21 @@ The DynamoDB provider remains an unused integration template, not a KYC
 dependency. `files.controller.example.ts` is an unregistered example that
 passes file contents through NestJS; it must not be used for KYC. Storage's
 existing binary upload/download methods are likewise not KYC APIs. KYC must
-use short-lived presigned URLs for direct client-to-storage transfers; the
-presigner dependency is installed, but KYC signing endpoints are not yet
-implemented.
+use short-lived presigned URLs for direct client-to-storage transfers.
+
+Authenticated users request `POST /kyc/documents/upload-url` with `contentType`
+(`image/jpeg`, `image/png`, `image/webp`), `fileKind` (`FRONT`, `BACK`,
+`SELFIE`) and `sizeBytes` (1 through 5 MiB). Upload the bytes directly to
+`uploadUrl` with `PUT`, the same `Content-Type`, and the declared content
+length. Both headers are signed; clients must not alter them. The file kind is
+signed into the URL. The returned object key is private and is verified with
+`StorageService.verifyUploadedObject` before linking it to a document.
+
+Administrators can request `GET /kyc/admin/documents/:id/view-url`, where `id`
+is the ID in `kyc.document_files`, not the document ID. The response is a
+temporary GET URL. Never log or cache signed URLs. A presigned PUT can be
+reused until expiration, so verification is not a permanent guarantee that an
+object cannot subsequently be overwritten.
 
 ## Development seed
 

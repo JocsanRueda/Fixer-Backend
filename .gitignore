@@ -24,6 +24,9 @@ lerna-debug.log*
 /coverage
 /.nyc_output
 
+# Scripts
+/scripts
+
 # IDEs and editors
 /.idea
 .project

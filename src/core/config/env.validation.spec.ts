@@ -12,6 +12,7 @@ const validEnv = {
   STORAGE_BUCKET: "kyc-documents",
   STORAGE_ACCESS_KEY_ID: "test-access-key",
   STORAGE_SECRET_ACCESS_KEY: "test-secret-key",
+  STORAGE_PROVIDER_CODE: "S3",
   STORAGE_UPLOAD_TTL_SECONDS: "300",
   STORAGE_DOWNLOAD_TTL_SECONDS: "120",
 };
@@ -49,6 +50,7 @@ describe("validateEnv", () => {
       "STORAGE_BUCKET",
       "STORAGE_ACCESS_KEY_ID",
       "STORAGE_SECRET_ACCESS_KEY",
+      "STORAGE_PROVIDER_CODE",
       "STORAGE_UPLOAD_TTL_SECONDS",
       "STORAGE_DOWNLOAD_TTL_SECONDS",
     ] as const) {
@@ -71,9 +73,29 @@ describe("validateEnv", () => {
       expect(() => validateEnv({ ...validEnv, [key]: " " })).toThrow(key);
     }
     for (const key of ["STORAGE_UPLOAD_TTL_SECONDS", "STORAGE_DOWNLOAD_TTL_SECONDS"] as const) {
-      for (const value of ["", "0", "-1", "1.5", "604801", "invalid"]) {
+      for (const value of [
+        "",
+        "0",
+        "-1",
+        "1.5",
+        "invalid",
+        key === "STORAGE_UPLOAD_TTL_SECONDS" ? "301" : "121",
+      ]) {
         expect(() => validateEnv({ ...validEnv, [key]: value })).toThrow(key);
       }
     }
+    expect(() => validateEnv({ ...validEnv, STORAGE_PROVIDER_CODE: "other" })).toThrow(
+      "STORAGE_PROVIDER_CODE",
+    );
+  });
+
+  it("defaults the provider to S3 only for the emulator", () => {
+    expect(
+      validateEnv({ ...validEnv, AWS_EMULATOR_ENABLED: "true", STORAGE_PROVIDER_CODE: undefined })
+        .STORAGE_PROVIDER_CODE,
+    ).toBe("S3");
+    expect(validateEnv({ ...validEnv, STORAGE_PROVIDER_CODE: "R2" }).STORAGE_PROVIDER_CODE).toBe(
+      "R2",
+    );
   });
 });
