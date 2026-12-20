@@ -28,5 +28,5 @@ export class UserProfileResponseDto {
   avatarUrl!: string | null;
 
   @ApiProperty({ type: ProfileDto, nullable: true })
-  userProfiles!: ProfileDto | null;
+  profile!: ProfileDto | null;
 }

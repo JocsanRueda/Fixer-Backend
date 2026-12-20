@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
-import { ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { Injectable, UnauthorizedException } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
 import * as argon2 from "argon2";
 import { isUUID } from "class-validator";
+import { ApiException } from "../../../core/http/api-exception.js";
 import { RedisService } from "../../../core/redis/redis.service.js";
 import { AuthRepository } from "./auth.repository.js";
 import { isRole } from "./authenticated-user.js";
@@ -11,7 +12,7 @@ import { isRole } from "./authenticated-user.js";
 import { AuthTokensDto } from "./dto/auth-tokens.dto.js";
 import { LoginDto } from "./dto/login.dto.js";
 import { RegisterDto } from "./dto/register.dto.js";
-import { ACCESS_TOKEN_TTL_SECONDS, REFRESH_TOKEN_TTL_SECONDS } from "./auth.const.js";
+import { ACCESS_TOKEN_TTL_SECONDS, AUTH_ERRORS, REFRESH_TOKEN_TTL_SECONDS } from "./auth.const.js";
 import { AuthenticatedUser } from "./types/auth-user.js";
 
 interface TokenPayload {
@@ -71,7 +72,7 @@ export class AuthService {
 
     const existing = await this.authRepository.findEmailByAddress(email);
     if (existing) {
-      throw new ConflictException("Email already registered");
+      throw new ApiException(...AUTH_ERRORS.EMAIL_ALREADY_REGISTERED);
     }
 
     const [role, status] = await Promise.all([
@@ -96,8 +97,8 @@ export class AuthService {
         roleId: role.id,
       });
     } catch (error) {
-      if ((error as { code?: string }).code === "P2002") {
-        throw new ConflictException("Email already registered");
+      if (this.isUniqueConstraintError(error)) {
+        throw new ApiException(...AUTH_ERRORS.EMAIL_ALREADY_REGISTERED);
       }
       throw error;
     }
@@ -113,7 +114,7 @@ export class AuthService {
     const valid = user ? await this.verifyPassword(user.passwordHash, dto.password) : false;
 
     if (!user || !valid || user.deletedAt || user.userStatuses.code !== "ACTIVE") {
-      throw new UnauthorizedException("Invalid credentials");
+      throw new ApiException(...AUTH_ERRORS.INVALID_CREDENTIALS);
     }
 
     await this.authRepository.updateLastLogin(user.id, new Date());
@@ -131,21 +132,21 @@ export class AuthService {
         secret: this.secret(),
       });
     } catch {
-      throw new UnauthorizedException("Invalid refresh token");
+      throw this.invalidRefreshToken();
     }
     if (payload.typ !== "refresh" || !payload.jti) {
-      throw new UnauthorizedException("Invalid refresh token");
+      throw this.invalidRefreshToken();
     }
 
     // GETDEL makes the token single-use even under concurrent requests.
     const storedHash = await this.redis.getdel(refreshKey(payload.sub, payload.jti));
     if (!storedHash || storedHash !== sha256(refreshToken)) {
-      throw new UnauthorizedException("Invalid refresh token");
+      throw this.invalidRefreshToken();
     }
 
     const user = await this.authRepository.findUserForRefreshById(payload.sub);
     if (!user || user.deletedAt || user.userStatuses.code !== "ACTIVE") {
-      throw new UnauthorizedException("Invalid refresh token");
+      throw this.invalidRefreshToken();
     }
 
     return this.issueTokens(
@@ -164,6 +165,14 @@ export class AuthService {
 
   private secret(): string {
     return this.config.getOrThrow<string>("JWT_SECRET");
+  }
+
+  private invalidRefreshToken(): ApiException {
+    return new ApiException(...AUTH_ERRORS.INVALID_REFRESH_TOKEN);
+  }
+
+  private isUniqueConstraintError(error: unknown): boolean {
+    return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
   }
 
   private async issueTokens(userId: string, roles: string[]): Promise<AuthTokensDto> {
