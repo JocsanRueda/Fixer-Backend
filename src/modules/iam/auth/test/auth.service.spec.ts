@@ -1,4 +1,3 @@
-import { ConflictException, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import * as argon2 from "argon2";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -53,7 +52,10 @@ describe("AuthService", () => {
 
     await expect(
       ctx.service.register({ email: "A@b.com", password: "password123", role: "CLIENT" }),
-    ).rejects.toBeInstanceOf(ConflictException);
+    ).rejects.toMatchObject({
+      code: "AUTH_EMAIL_ALREADY_REGISTERED",
+      message: "Email is already registered.",
+    });
     expect(ctx.prisma.users.create).not.toHaveBeenCalled();
   });
 
@@ -81,12 +83,12 @@ describe("AuthService", () => {
     ctx.prisma.userEmails.findUnique.mockResolvedValueOnce(null);
     await expect(
       ctx.service.login({ email: "x@y.com", password: "whatever" }),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
+    ).rejects.toMatchObject({ code: "AUTH_INVALID_CREDENTIALS" });
 
     ctx.prisma.userEmails.findUnique.mockResolvedValueOnce({ users: await activeUser() });
     await expect(
       ctx.service.login({ email: "x@y.com", password: "wrong-password" }),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
+    ).rejects.toMatchObject({ code: "AUTH_INVALID_CREDENTIALS" });
   });
 
   it("logs in with valid credentials", async () => {
@@ -108,9 +110,9 @@ describe("AuthService", () => {
 
     expect(second.refreshToken).not.toBe(first.refreshToken);
     expect(ctx.store.size).toBe(1);
-    await expect(ctx.service.refresh(first.refreshToken)).rejects.toBeInstanceOf(
-      UnauthorizedException,
-    );
+    await expect(ctx.service.refresh(first.refreshToken)).rejects.toMatchObject({
+      code: "AUTH_INVALID_REFRESH_TOKEN",
+    });
     await expect(ctx.service.refresh(second.refreshToken)).resolves.toBeDefined();
   });
 
@@ -121,7 +123,11 @@ describe("AuthService", () => {
       password: "correct-password",
     });
 
-    await expect(ctx.service.refresh(accessToken)).rejects.toBeInstanceOf(UnauthorizedException);
-    await expect(ctx.service.refresh("garbage")).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(ctx.service.refresh(accessToken)).rejects.toMatchObject({
+      code: "AUTH_INVALID_REFRESH_TOKEN",
+    });
+    await expect(ctx.service.refresh("garbage")).rejects.toMatchObject({
+      code: "AUTH_INVALID_REFRESH_TOKEN",
+    });
   });
 });

@@ -7,6 +7,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CoreModule } from "../../../../core/core.module.js";
 import { RedisService } from "../../../../core/redis/redis.service.js";
 import { PrismaService } from "../../../../core/prisma/prisma.service.js";
+import { ApiExceptionFilter } from "../../../../core/http/api-exception.filter.js";
+import { requestIdMiddleware } from "../../../../core/http/request-id.middleware.js";
+import { validationException } from "../../../../core/http/validation-error.js";
 import { AuthModule } from "../../auth/auth.module.js";
 import { JwtAuthGuard } from "../../auth/jwt-auth.guard.js";
 import { Roles } from "../../auth/roles.decorator.js";
@@ -45,7 +48,11 @@ describe("private IAM endpoints", () => {
         userProfiles: null,
       }),
     },
-    userProfiles: { upsert: vi.fn().mockResolvedValue({}), update: vi.fn().mockResolvedValue({}) },
+    userProfiles: {
+      create: vi.fn().mockResolvedValue({}),
+      upsert: vi.fn().mockResolvedValue({}),
+      update: vi.fn().mockResolvedValue({}),
+    },
   };
 
   beforeAll(async () => {
@@ -61,8 +68,16 @@ describe("private IAM endpoints", () => {
       .useValue({ getOrThrow: () => SECRET })
       .compile();
     app = module.createNestApplication();
+    app.setGlobalPrefix("api/v1");
+    app.use(requestIdMiddleware);
+    app.useGlobalFilters(new ApiExceptionFilter());
     app.useGlobalPipes(
-      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+        exceptionFactory: validationException,
+      }),
     );
     await app.init();
     token = await new JwtService().signAsync(
@@ -76,31 +91,58 @@ describe("private IAM endpoints", () => {
   });
 
   it("enforces 401 and 403 through the HTTP pipeline", async () => {
-    await request(app!.getHttpServer()).get("/users/me").expect(401);
+    const unauthorized = await request(app!.getHttpServer()).get("/api/v1/users/me").expect(401);
+    expect(unauthorized.body).toMatchObject({
+      code: "AUTH_UNAUTHORIZED",
+      path: "/api/v1/users/me",
+    });
+    expect(unauthorized.headers["x-request-id"]).toBe(unauthorized.body.requestId);
     await request(app!.getHttpServer())
-      .get("/restricted")
+      .get("/api/v1/restricted")
       .set("Authorization", `Bearer ${token}`)
       .expect(403);
   });
 
-  it("serves and updates only the authenticated user's profile", async () => {
+  it("serves and creates or updates only the authenticated user's profile", async () => {
     const response = await request(app!.getHttpServer())
-      .get("/users/me")
+      .get("/api/v1/users/me")
       .set("Authorization", `Bearer ${token}`)
       .expect(200);
-    expect(response.body).toMatchObject({ id: USER_ID, userProfiles: null });
+    expect(response.body).toMatchObject({ id: USER_ID, profile: null });
+    expect(response.body).not.toHaveProperty("userProfiles");
     await request(app!.getHttpServer())
-      .patch("/users/me")
+      .post("/api/v1/users/me/profiles")
       .set("Authorization", `Bearer ${token}`)
       .send({ firstName: "Ana", lastName: "Lopez" })
-      .expect(200);
-    expect(prisma.userProfiles.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { userId: USER_ID } }),
+      .expect(201);
+    expect(prisma.userProfiles.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ userId: USER_ID }) }),
     );
+    prisma.users.findFirst.mockResolvedValue({
+      id: USER_ID,
+      publicCode: "U-1",
+      timezone: "America/Tegucigalpa",
+      avatarUrl: null,
+      userProfiles: { firstName: "Ana", lastName: "Lopez", dateOfBirth: null, gender: null },
+    });
     await request(app!.getHttpServer())
-      .patch("/users/me")
+      .patch("/api/v1/users/me/profiles")
       .set("Authorization", `Bearer ${token}`)
-      .send({ firstName: "Ana", lastName: "Lopez", userId: "another-user" })
+      .send({ firstName: "Ana" })
+      .expect(200);
+    const invalid = await request(app!.getHttpServer())
+      .patch("/api/v1/users/me/profiles")
+      .set("Authorization", `Bearer ${token}`)
+      .send({ userId: "another-user" })
       .expect(400);
+    expect(invalid.body).toMatchObject({
+      statusCode: 400,
+      code: "VALIDATION_ERROR",
+      message: "Request validation failed.",
+      path: "/api/v1/users/me/profiles",
+    });
+    expect(invalid.body.details).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: "userId" })]),
+    );
   });
 });

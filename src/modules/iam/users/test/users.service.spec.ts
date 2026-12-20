@@ -1,4 +1,3 @@
-import { BadRequestException } from "@nestjs/common";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import { describe, expect, it, vi } from "vitest";
@@ -16,7 +15,7 @@ const user = {
 };
 
 function setup() {
-  const userProfiles = { upsert: vi.fn(), update: vi.fn() };
+  const userProfiles = { create: vi.fn(), upsert: vi.fn(), update: vi.fn() };
   const prisma = {
     users: { findFirst: vi.fn().mockResolvedValue(user) },
     userProfiles: userProfiles,
@@ -27,7 +26,13 @@ function setup() {
 describe("UsersService", () => {
   it("reads only the authenticated user's selected base fields", async () => {
     const { prisma, service } = setup();
-    await expect(service.getMe(USER_ID)).resolves.toEqual(user);
+    await expect(service.getMe(USER_ID)).resolves.toEqual({
+      id: USER_ID,
+      publicCode: "U-1",
+      timezone: "America/Tegucigalpa",
+      avatarUrl: null,
+      profile: null,
+    });
 
     expect(prisma.users.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id: USER_ID, deletedAt: null } }),
@@ -37,26 +42,26 @@ describe("UsersService", () => {
     expect(select).not.toHaveProperty("userRoles");
   });
 
-  it("requires both names to create a profile", async () => {
+  it("does not create profiles implicitly through a partial update", async () => {
     const { prisma, service } = setup();
-    await expect(service.updateMe(USER_ID, { firstName: "Ana" })).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+    await expect(service.updateMe(USER_ID, { firstName: "Ana" })).rejects.toMatchObject({
+      code: "IAM_PROFILE_NOT_FOUND",
+    });
+    expect(prisma.userProfiles.create).not.toHaveBeenCalled();
     expect(prisma.userProfiles.upsert).not.toHaveBeenCalled();
     expect(prisma.userProfiles.update).not.toHaveBeenCalled();
   });
 
-  it("creates a profile by user_id and accepts partial updates to existing profiles", async () => {
+  it("creates a profile explicitly and accepts partial updates to existing profiles", async () => {
     const { prisma, service } = setup();
-    await service.updateMe(USER_ID, {
+    await service.createMyProfile(USER_ID, {
       firstName: "Ana",
       lastName: "Lopez",
       dateOfBirth: "2000-02-29",
     });
-    expect(prisma.userProfiles.upsert).toHaveBeenCalledWith(
+    expect(prisma.userProfiles.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { userId: USER_ID },
-        create: expect.objectContaining({
+        data: expect.objectContaining({
           userId: USER_ID,
           firstName: "Ana",
           lastName: "Lopez",

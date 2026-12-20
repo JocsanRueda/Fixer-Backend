@@ -39,6 +39,10 @@ export class UsersRepository {
     });
   }
 
+  createProfile(userId: string, data: NewProfileData) {
+    return this.prisma.userProfiles.create({ data: { ...data, userId } });
+  }
+
   updateProfile(userId: string, data: ProfileData) {
     return this.prisma.userProfiles.update({ where: { userId: userId }, data });
   }

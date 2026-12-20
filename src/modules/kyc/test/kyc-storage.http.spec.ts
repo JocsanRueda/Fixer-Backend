@@ -5,6 +5,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { JwtAuthGuard } from "../../iam/auth/jwt-auth.guard.js";
 import { RolesGuard } from "../../iam/auth/roles.guard.js";
 import { StorageService } from "../../../storage/storage.service.js";
+import { ApiExceptionFilter } from "../../../core/http/api-exception.filter.js";
+import { requestIdMiddleware } from "../../../core/http/request-id.middleware.js";
+import { validationException } from "../../../core/http/validation-error.js";
+import { AdminKycStorageController } from "../admin-kyc-storage.controller.js";
 import { KycStorageController } from "../kyc-storage.controller.js";
 import { KycStorageService } from "../kyc-storage.service.js";
 import { KycStorageRepository } from "../kyc-storage.repository.js";
@@ -35,7 +39,7 @@ describe("KYC storage endpoints", () => {
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [KycStorageController],
+      controllers: [KycStorageController, AdminKycStorageController],
       providers: [
         KycStorageService,
         RolesGuard,
@@ -52,8 +56,16 @@ describe("KYC storage endpoints", () => {
       })
       .compile();
     app = module.createNestApplication();
+    app.setGlobalPrefix("api/v1");
+    app.use(requestIdMiddleware);
+    app.useGlobalFilters(new ApiExceptionFilter());
     app.useGlobalPipes(
-      new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }),
+      new ValidationPipe({
+        whitelist: true,
+        forbidNonWhitelisted: true,
+        transform: true,
+        exceptionFactory: validationException,
+      }),
     );
     await app.init();
   });
@@ -73,7 +85,7 @@ describe("KYC storage endpoints", () => {
       { sizeBytes: 1.5 },
     ]) {
       await request(app.getHttpServer())
-        .post("/kyc/documents/upload-url")
+        .post("/api/v1/kyc/documents/upload-urls")
         .send({ ...valid, ...invalid })
         .expect(400);
     }
@@ -83,7 +95,7 @@ describe("KYC storage endpoints", () => {
   it("passes the authenticated user and valid file metadata to storage", async () => {
     const dto = { contentType: "image/png", fileKind: "SELFIE", sizeBytes: 25 };
     await request(app.getHttpServer())
-      .post("/kyc/documents/upload-url")
+      .post("/api/v1/kyc/documents/upload-urls")
       .send(dto)
       .expect("Cache-Control", "no-store")
       .expect(201);
@@ -92,20 +104,48 @@ describe("KYC storage endpoints", () => {
 
   it("rejects non-admin users before accessing a file", async () => {
     role = "CLIENT";
-    await request(app.getHttpServer()).get("/kyc/admin/documents/1/view-url").expect(403);
+    const response = await request(app.getHttpServer())
+      .post("/api/v1/admin/kyc/documents/1/view-urls")
+      .expect(403);
+    expect(response.body).toMatchObject({ code: "AUTH_FORBIDDEN" });
     expect(repository.findFile).not.toHaveBeenCalled();
   });
 
   it("lets administrators obtain one signed URL by file id", async () => {
     role = "ADMIN";
     await request(app.getHttpServer())
-      .get("/kyc/admin/documents/1/view-url")
+      .post("/api/v1/admin/kyc/documents/1/view-urls")
       .expect("Cache-Control", "no-store")
-      .expect(200);
+      .expect(201);
     expect(repository.findFile).toHaveBeenCalledWith(1n);
     expect(storage.createKycViewUrl).toHaveBeenCalledWith("private-key", "S3");
-    await request(app.getHttpServer()).get("/kyc/admin/documents/invalid/view-url").expect(400);
+    const invalid = await request(app.getHttpServer())
+      .post("/api/v1/admin/kyc/documents/invalid/view-urls")
+      .expect(400);
+    expect(invalid.body).toMatchObject({
+      statusCode: 400,
+      code: "KYC_INVALID_DOCUMENT_ID",
+      message: "Invalid document file ID.",
+    });
     repository.findFile.mockResolvedValueOnce(null);
-    await request(app.getHttpServer()).get("/kyc/admin/documents/2/view-url").expect(404);
+    const missing = await request(app.getHttpServer())
+      .post("/api/v1/admin/kyc/documents/2/view-urls")
+      .set("x-request-id", "req-test-123")
+      .expect(404);
+    expect(missing.body).toMatchObject({
+      statusCode: 404,
+      code: "KYC_DOCUMENT_NOT_FOUND",
+      message: "Document file not found.",
+      requestId: "req-test-123",
+    });
+    repository.findFile.mockRejectedValueOnce(new Error("database credentials leaked"));
+    const internalError = await request(app.getHttpServer())
+      .post("/api/v1/admin/kyc/documents/3/view-urls")
+      .expect(500);
+    expect(internalError.body).toMatchObject({
+      code: "INTERNAL_SERVER_ERROR",
+      message: "Internal server error.",
+    });
+    expect(JSON.stringify(internalError.body)).not.toContain("database credentials leaked");
   });
 });
