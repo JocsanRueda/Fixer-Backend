@@ -1,9 +1,10 @@
 import "dotenv/config";
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { hash } from "argon2";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { Pool } from "pg";
 import { Prisma, PrismaClient } from "../src/generated/prisma/client.js";
+import { hashDni } from "../src/modules/kyc/dni-hash.js";
 
 function requiredEnv(name: string, minLength = 1): string {
   const value = process.env[name];
@@ -229,7 +230,7 @@ async function main(): Promise<void> {
           });
           if (!user.dni) continue;
 
-          const numberHash = createHmac("sha256", pepper).update(user.dni).digest("hex");
+          const { numberHash, numberLast4 } = hashDni(user.dni, pepper);
           const document = await tx.documents.findFirst({
             where: { userId: user.id, is_uniqueValid: true },
           });
@@ -243,7 +244,7 @@ async function main(): Promise<void> {
               countryId: country.id,
               documentTypeId: dniType.id,
               numberHash: numberHash,
-              numberLast4: user.dni.slice(-4),
+              numberLast4,
               verificationStatusId: approved.id,
               is_uniqueValid: true,
               verifiedAt: new Date("2020-01-01T00:00:00.000Z"),
@@ -251,7 +252,7 @@ async function main(): Promise<void> {
             update: {
               countryId: country.id,
               document_typeId: dniType.id,
-              numberLast4: user.dni.slice(-4),
+              numberLast4,
               verification_statusId: approved.id,
               is_uniqueValid: true,
             },

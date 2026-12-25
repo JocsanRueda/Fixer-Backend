@@ -89,7 +89,7 @@ passes file contents through NestJS; it must not be used for KYC. Storage's
 existing binary upload/download methods are likewise not KYC APIs. KYC must
 use short-lived presigned URLs for direct client-to-storage transfers.
 
-Authenticated users request `POST /kyc/documents/upload-url` with `contentType`
+Authenticated users request `POST /api/v1/kyc/documents/upload-urls` with `contentType`
 (`image/jpeg`, `image/png`, `image/webp`), `fileKind` (`FRONT`, `BACK`,
 `SELFIE`) and `sizeBytes` (1 through 5 MiB). Upload the bytes directly to
 `uploadUrl` with `PUT`, the same `Content-Type`, and the declared content
@@ -97,7 +97,22 @@ length. Both headers are signed; clients must not alter them. The file kind is
 signed into the URL. The returned object key is private and is verified with
 `StorageService.verifyUploadedObject` before linking it to a document.
 
-Administrators can request `GET /kyc/admin/documents/:id/view-url`, where `id`
+To submit for verification, send `POST /api/v1/kyc/documents` with a 13-digit
+`dni` and an `objectKeys` array containing one to three distinct uploaded keys.
+Each file must belong to the authenticated user and have a distinct kind.
+The response contains the document ID, `PENDING` status and creation time.
+Rejected submissions can be retried; active submissions for the same user or
+document are rejected. The database stores no raw DNI. New identifiers are
+HMAC-SHA256 with `DNI_HASH_PEPPER` as key and `HN:DNI:<dni>` as message. Use a
+unique, randomly generated secret (at least 32 random bytes recommended), store
+it in a secret manager, and keep it stable: existing hashes cannot be migrated
+without the original DNI. Submissions use serializable transactions and retry
+serialization conflicts.
+Other writers must use compatible serializable transactions and check the same
+active documents and block records. The database's partial unique indexes alone
+do not prevent simultaneous `PENDING` submissions.
+
+Administrators can request `POST /api/v1/admin/kyc/documents/:id/view-urls`, where `id`
 is the ID in `kyc.document_files`, not the document ID. The response is a
 temporary GET URL. Never log or cache signed URLs. A presigned PUT can be
 reused until expiration, so verification is not a permanent guarantee that an
