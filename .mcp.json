@@ -1,0 +1,19 @@
+{
+	"mcpServers": {
+		"apidog": {
+			"type": "stdio",
+			"command": "npx",
+			"args": [
+				"-y",
+				"apidog-mcp-server@latest",
+				"--project-id=TU_PROJECT_ID"
+			],
+			"tools": [
+				"*"
+			],
+			"env": {
+				"APIDOG_ACCESS_TOKEN": "adgp_972178TgKlBwzocxXrSro43jzB9xsPjXszB4"
+			}
+		}
+	}
+}
