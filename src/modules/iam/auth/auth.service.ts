@@ -20,10 +20,17 @@ interface TokenPayload {
   roles: string[];
   typ: "access" | "refresh";
   jti?: string;
+  sessionVersion?: string;
 }
 
 const refreshKey = (userId: string, jti: string) => `auth:refresh:${userId}:${jti}`;
+const sessionVersionKey = (userId: string) => `auth:session-version:${userId}`;
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
+const STORE_REFRESH_IF_CURRENT = `
+if (redis.call("GET", KEYS[1]) or "0") ~= ARGV[1] then return 0 end
+redis.call("SET", KEYS[2], ARGV[2], "EX", ARGV[3])
+return 1
+`;
 
 @Injectable()
 export class AuthService {
@@ -37,7 +44,7 @@ export class AuthService {
   async authenticateAccessToken(token: string): Promise<AuthenticatedUser> {
     const secret = this.secret();
 
-    let payload: { sub?: unknown; typ?: unknown; exp?: unknown };
+    let payload: { sub?: unknown; typ?: unknown; exp?: unknown; sessionVersion?: unknown };
 
     try {
       payload = await this.jwt.verifyAsync(token, { secret, algorithms: ["HS256"] });
@@ -51,13 +58,22 @@ export class AuthService {
       typeof payload.sub !== "string" ||
       !isUUID(payload.sub) ||
       typeof payload.exp !== "number" ||
-      !Number.isFinite(payload.exp)
+      !Number.isFinite(payload.exp) ||
+      (payload.sessionVersion !== undefined && typeof payload.sessionVersion !== "string")
     ) {
       throw new UnauthorizedException();
     }
-    const user = await this.authRepository.findUserForRefreshById(payload.sub);
+    const [user, version] = await Promise.all([
+      this.authRepository.findUserForRefreshById(payload.sub),
+      this.redis.get(sessionVersionKey(payload.sub)),
+    ]);
 
-    if (!user || user.deletedAt || user.userStatuses.code !== "ACTIVE") {
+    if (
+      !user ||
+      user.deletedAt ||
+      user.userStatuses.code !== "ACTIVE" ||
+      (payload.sessionVersion ?? "0") !== (version ?? "0")
+    ) {
       throw new UnauthorizedException();
     }
 
@@ -134,7 +150,13 @@ export class AuthService {
     } catch {
       throw this.invalidRefreshToken();
     }
-    if (payload.typ !== "refresh" || !payload.jti) {
+    if (
+      payload.typ !== "refresh" ||
+      typeof payload.sub !== "string" ||
+      typeof payload.jti !== "string" ||
+      !payload.jti ||
+      (payload.sessionVersion !== undefined && typeof payload.sessionVersion !== "string")
+    ) {
       throw this.invalidRefreshToken();
     }
 
@@ -152,7 +174,12 @@ export class AuthService {
     return this.issueTokens(
       user.id,
       user.userRoles.map((ur) => ur.roles.code),
+      payload.sessionVersion ?? "0",
     );
+  }
+
+  async revokeAllRefreshTokens(userId: string): Promise<void> {
+    await this.redis.incr(sessionVersionKey(userId));
   }
 
   private async verifyPassword(hash: string, password: string): Promise<boolean> {
@@ -175,27 +202,36 @@ export class AuthService {
     return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
   }
 
-  private async issueTokens(userId: string, roles: string[]): Promise<AuthTokensDto> {
+  private async issueTokens(
+    userId: string,
+    roles: string[],
+    expectedVersion?: string,
+  ): Promise<AuthTokensDto> {
     const secret = this.secret();
     const jti = randomUUID();
+    const version = expectedVersion ?? (await this.redis.get(sessionVersionKey(userId))) ?? "0";
 
     const [accessToken, refreshToken] = await Promise.all([
-      this.jwt.signAsync({ sub: userId, roles, typ: "access" } satisfies TokenPayload, {
-        secret,
-        expiresIn: ACCESS_TOKEN_TTL_SECONDS,
-      }),
-      this.jwt.signAsync({ sub: userId, roles, typ: "refresh", jti } satisfies TokenPayload, {
-        secret,
-        expiresIn: REFRESH_TOKEN_TTL_SECONDS,
-      }),
+      this.jwt.signAsync(
+        { sub: userId, roles, typ: "access", sessionVersion: version } satisfies TokenPayload,
+        { secret, expiresIn: ACCESS_TOKEN_TTL_SECONDS },
+      ),
+      this.jwt.signAsync(
+        { sub: userId, roles, typ: "refresh", jti, sessionVersion: version } satisfies TokenPayload,
+        { secret, expiresIn: REFRESH_TOKEN_TTL_SECONDS },
+      ),
     ]);
 
-    await this.redis.set(
+    const stored = await this.redis.eval(
+      STORE_REFRESH_IF_CURRENT,
+      2,
+      sessionVersionKey(userId),
       refreshKey(userId, jti),
+      version,
       sha256(refreshToken),
-      "EX",
-      REFRESH_TOKEN_TTL_SECONDS,
+      String(REFRESH_TOKEN_TTL_SECONDS),
     );
+    if (stored !== 1) throw this.invalidRefreshToken();
 
     return { accessToken: accessToken, refreshToken: refreshToken };
   }

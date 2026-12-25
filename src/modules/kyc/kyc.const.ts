@@ -14,6 +14,22 @@ export const KYC_ERRORS = {
     "An active document already exists.",
   ],
   INVALID_FILES: [HttpStatus.BAD_REQUEST, "KYC_INVALID_FILES", "Invalid document files."],
+  REVIEW_NOT_FOUND: [HttpStatus.NOT_FOUND, "KYC_REVIEW_DOCUMENT_NOT_FOUND", "Document not found."],
+  INVALID_TRANSITION: [
+    HttpStatus.CONFLICT,
+    "KYC_INVALID_TRANSITION",
+    "Document review transition is not allowed.",
+  ],
+  REVIEW_CONFLICT: [
+    HttpStatus.CONFLICT,
+    "KYC_REVIEW_CONFLICT",
+    "Document review conflicts with an existing record.",
+  ],
+  REVIEW_CONCURRENT: [
+    HttpStatus.CONFLICT,
+    "KYC_REVIEW_CONCURRENT",
+    "The document changed concurrently. Please retry the review.",
+  ],
 } as const;
 
 export const KYC_COUNTRIES = {

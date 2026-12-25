@@ -1,10 +1,12 @@
 import { JwtService } from "@nestjs/jwt";
+import { createHash } from "node:crypto";
 import * as argon2 from "argon2";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthRepository } from "../auth.repository.js";
 import { AuthService } from "../auth.service.js";
 
 const SECRET = "a-test-secret-with-at-least-32-characters";
+const USER = "c3299a7f-d335-4f34-9631-000000000001";
 
 function setup() {
   const store = new Map<string, string>();
@@ -16,6 +18,26 @@ function setup() {
   };
   const redis = {
     set: vi.fn(async (key: string, value: string) => void store.set(key, value)),
+    get: vi.fn(async (key: string) => store.get(key) ?? null),
+    incr: vi.fn(async (key: string) => {
+      const version = Number(store.get(key) ?? "0") + 1;
+      store.set(key, String(version));
+      return version;
+    }),
+    eval: vi.fn(
+      async (
+        _script: string,
+        _count: number,
+        versionKey: string,
+        tokenKey: string,
+        version: string,
+        hash: string,
+      ) => {
+        if ((store.get(versionKey) ?? "0") !== version) return 0;
+        store.set(tokenKey, hash);
+        return 1;
+      },
+    ),
     getdel: vi.fn(async (key: string) => {
       const value = store.get(key) ?? null;
       store.delete(key);
@@ -33,7 +55,7 @@ function setup() {
 }
 
 const activeUser = async () => ({
-  id: "user-1",
+  id: USER,
   passwordHash: await argon2.hash("correct-password"),
   email: "x@y.com",
   deletedAt: null,
@@ -71,12 +93,7 @@ describe("AuthService", () => {
     const data = ctx.prisma.users.create.mock.calls[0][0].data;
     expect(data.passwordHash).toMatch(/^\$argon2id\$/);
     expect(data.userRoles).toEqual({ create: { roleId: 1 } });
-    expect(ctx.redis.set).toHaveBeenCalledWith(
-      expect.stringContaining("auth:refresh:"),
-      expect.not.stringContaining(tokens.refreshToken),
-      "EX",
-      7 * 24 * 60 * 60,
-    );
+    expect([...ctx.store.values()]).not.toContain(tokens.refreshToken);
   });
 
   it("rejects unknown email and wrong password with the same error", async () => {
@@ -114,6 +131,56 @@ describe("AuthService", () => {
       code: "AUTH_INVALID_REFRESH_TOKEN",
     });
     await expect(ctx.service.refresh(second.refreshToken)).resolves.toBeDefined();
+  });
+
+  it("revokes all existing sessions without invalidating newly issued sessions", async () => {
+    ctx.prisma.userEmails.findUnique.mockResolvedValue({ users: await activeUser() });
+    ctx.prisma.users.findUnique.mockResolvedValue(await activeUser());
+    const first = await ctx.service.login({ email: "x@y.com", password: "correct-password" });
+    const second = await ctx.service.login({ email: "x@y.com", password: "correct-password" });
+    await ctx.service.revokeAllRefreshTokens(USER);
+    await expect(ctx.service.refresh(first.refreshToken)).rejects.toMatchObject({
+      code: "AUTH_INVALID_REFRESH_TOKEN",
+    });
+    await expect(ctx.service.refresh(second.refreshToken)).rejects.toMatchObject({
+      code: "AUTH_INVALID_REFRESH_TOKEN",
+    });
+    const next = await ctx.service.login({ email: "x@y.com", password: "correct-password" });
+    await expect(ctx.service.refresh(next.refreshToken)).resolves.toBeDefined();
+  });
+
+  it("invalidates active access tokens on session revocation", async () => {
+    ctx.prisma.userEmails.findUnique.mockResolvedValue({ users: await activeUser() });
+    ctx.prisma.users.findUnique.mockResolvedValue(await activeUser());
+    const tokens = await ctx.service.login({ email: "x@y.com", password: "correct-password" });
+    await expect(ctx.service.authenticateAccessToken(tokens.accessToken)).resolves.toMatchObject({
+      id: USER,
+    });
+    await ctx.service.revokeAllRefreshTokens(USER);
+    await expect(ctx.service.authenticateAccessToken(tokens.accessToken)).rejects.toMatchObject({
+      status: 401,
+    });
+  });
+
+  it("revokes refresh tokens issued before session versions were introduced", async () => {
+    ctx.prisma.users.findUnique.mockResolvedValue(await activeUser());
+    const token = await new JwtService().signAsync(
+      { sub: USER, roles: ["CLIENT"], typ: "refresh", jti: "legacy" },
+      { secret: SECRET, expiresIn: 60 },
+    );
+    ctx.store.set(`auth:refresh:${USER}:legacy`, createHash("sha256").update(token).digest("hex"));
+    await ctx.service.revokeAllRefreshTokens(USER);
+    await expect(ctx.service.refresh(token)).rejects.toMatchObject({
+      code: "AUTH_INVALID_REFRESH_TOKEN",
+    });
+  });
+
+  it("does not issue a refresh token if revocation races with issuance", async () => {
+    ctx.prisma.userEmails.findUnique.mockResolvedValue({ users: await activeUser() });
+    ctx.redis.eval.mockResolvedValueOnce(0);
+    await expect(
+      ctx.service.login({ email: "x@y.com", password: "correct-password" }),
+    ).rejects.toMatchObject({ code: "AUTH_INVALID_REFRESH_TOKEN" });
   });
 
   it("rejects access tokens and malformed tokens on refresh", async () => {

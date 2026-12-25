@@ -118,6 +118,36 @@ temporary GET URL. Never log or cache signed URLs. A presigned PUT can be
 reused until expiration, so verification is not a permanent guarantee that an
 object cannot subsequently be overwritten.
 
+Administrators review a document with `PATCH /api/v1/kyc/admin/documents/:id/review`,
+using its `kyc.documents` ID and `{ "status": "APPROVED" | "REJECTED" | "BANNED",
+"reason": "..." }`. A nonblank reason (up to 250 characters) is required for
+rejection and bans. Pending documents may be approved, rejected or banned;
+approved documents may only be banned. Rejected and banned records are terminal.
+Each review creates an audit record containing the administrator and status
+transition, not the document number, hash or reason. Reviews use serializable
+Prisma transactions; a concurrency conflict returns `409 KYC_REVIEW_CONCURRENT`
+so the administrator can retry.
+
+A ban blocks the document and revokes existing access and refresh tokens through
+IAM. Refresh hashes remain in Redis until their normal expiration but are no
+longer accepted. A new login is not prohibited; marketplace authorization must
+still apply KYC verification. Redis stores per-user session versions without
+expiration: configure persistence and avoid eviction of these keys, and deploy
+the updated IAM code to all instances together. Revocation happens before the
+database transaction commits; a later commit failure can revoke sessions even
+though the review rolls back. Redis and PostgreSQL do not share a transaction.
+
+Marketplace modules can import `KycModule` and apply
+`@UseGuards(JwtAuthGuard, KycVerifiedGuard)` to authenticated routes. The guard
+requires an approved, unique-valid DNI that is not blocked; it does not itself
+authenticate requests. Applying the guard to alerts and offers is outside this
+change.
+
+T-10 integration point: approval commits only the KYC review and audit. A future
+integration must publish a durable post-commit approval event or use an outbox
+to provision the wallet through its public API. No wallet access or event
+emitter is included here.
+
 ## Development seed
 
 Only run the seed against a dedicated development database: it creates an admin,

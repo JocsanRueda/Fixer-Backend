@@ -5,6 +5,8 @@ import { CreateDocumentDto } from "./dto/create-document.dto.js";
 import { DniHasherService } from "./dni-hasher.service.js";
 import { KycDocumentsRepository } from "./kyc-documents.repository.js";
 import { KYC_ERRORS } from "./kyc.const.js";
+import { AuthService } from "../iam/auth/auth.service.js";
+import { ReviewDocumentDto } from "./dto/review-document.dto.js";
 
 @Injectable()
 export class KycDocumentsService {
@@ -12,7 +14,14 @@ export class KycDocumentsService {
     private readonly storage: StorageService,
     private readonly hasher: DniHasherService,
     private readonly repository: KycDocumentsRepository,
+    private readonly auth: AuthService,
   ) {}
+
+  async review(id: string, adminUserId: string, dto: ReviewDocumentDto) {
+    return this.repository.review(id, adminUserId, dto.status, dto.reason, (userId) =>
+      this.auth.revokeAllRefreshTokens(userId),
+    );
+  }
 
   async create(userId: string, dto: CreateDocumentDto) {
     const files = await Promise.all(
