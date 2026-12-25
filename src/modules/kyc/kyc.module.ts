@@ -9,16 +9,25 @@ import { DniHasherService } from "./dni-hasher.service.js";
 import { KycDocumentsController } from "./kyc-documents.controller.js";
 import { KycDocumentsRepository } from "./kyc-documents.repository.js";
 import { KycDocumentsService } from "./kyc-documents.service.js";
+import { AdminKycReviewController } from "./admin-kyc-review.controller.js";
+import { KycVerifiedGuard } from "./kyc-verified.guard.js";
 
 @Module({
   imports: [AuthModule, StorageModule],
-  controllers: [KycStorageController, AdminKycStorageController, KycDocumentsController],
+  controllers: [
+    KycStorageController,
+    AdminKycStorageController,
+    KycDocumentsController,
+    AdminKycReviewController,
+  ],
   providers: [
     KycStorageService,
     KycStorageRepository,
     DniHasherService,
     KycDocumentsRepository,
     KycDocumentsService,
+    KycVerifiedGuard,
   ],
+  exports: [KycVerifiedGuard],
 })
 export class KycModule {}

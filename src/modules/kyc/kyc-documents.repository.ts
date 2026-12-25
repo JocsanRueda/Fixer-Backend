@@ -3,6 +3,7 @@ import { PrismaService } from "../../core/prisma/prisma.service.js";
 import { ApiException } from "../../core/http/api-exception.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import type { KycFileKind, StorageProviderCode } from "../../storage/kyc-storage.constants.js";
+import type { ReviewStatus } from "./dto/review-document.dto.js";
 import {
   KYC_COUNTRIES,
   KYC_DOCUMENT_TYPES,
@@ -51,6 +52,124 @@ function isBlockedTriggerError(error: unknown): boolean {
 @Injectable()
 export class KycDocumentsRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  async isVerified(userId: string): Promise<boolean> {
+    const document = await this.prisma.documents.findFirst({
+      where: {
+        userId,
+        isUniqueValid: true,
+        documentTypes: { code: KYC_DOCUMENT_TYPES.DNI },
+        verificationStatuses: { code: "APPROVED" },
+      },
+      select: { numberHash: true },
+    });
+    if (!document) return false;
+    const blocked = await this.prisma.blockedDocuments.findUnique({
+      where: { numberHash: document.numberHash },
+      select: { id: true },
+    });
+    return blocked === null;
+  }
+
+  async review(
+    id: string,
+    adminUserId: string,
+    status: ReviewStatus,
+    reason: string | undefined,
+    revokeSessions: (userId: string) => Promise<void>,
+  ) {
+    const documentId = BigInt(id);
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const document = await tx.documents.findUnique({
+            where: { id: documentId },
+            select: {
+              userId: true,
+              countryId: true,
+              documentTypeId: true,
+              numberHash: true,
+              verificationStatusId: true,
+              verificationStatuses: { select: { code: true } },
+            },
+          });
+          if (!document) throw new ApiException(...KYC_ERRORS.REVIEW_NOT_FOUND);
+          const previous = document.verificationStatuses.code;
+          if (previous !== "PENDING" && !(previous === "APPROVED" && status === "BANNED")) {
+            throw new ApiException(...KYC_ERRORS.INVALID_TRANSITION);
+          }
+          const blocked = await tx.blockedDocuments.findUnique({
+            where: { numberHash: document.numberHash },
+            select: { id: true },
+          });
+          if (blocked && status === "APPROVED") {
+            throw new ApiException(...KYC_ERRORS.DOCUMENT_BLOCKED);
+          }
+          const next = await tx.verificationStatuses.findUniqueOrThrow({
+            where: { code: status },
+            select: { id: true },
+          });
+          const updated = await tx.documents.updateMany({
+            where: { id: documentId, verificationStatusId: document.verificationStatusId },
+            data: {
+              verificationStatusId: next.id,
+              isUniqueValid: status === "APPROVED",
+              rejectionReason: status === "APPROVED" ? null : reason,
+              verifiedAt: status === "APPROVED" ? new Date() : null,
+              updatedAt: new Date(),
+            },
+          });
+          if (updated.count !== 1) throw new ApiException(...KYC_ERRORS.INVALID_TRANSITION);
+
+          if (status === "BANNED") {
+            if (!reason?.trim()) throw new Error("Ban reason is required");
+            if (!blocked) {
+              await tx.blockedDocuments.create({
+                data: {
+                  countryId: document.countryId,
+                  documentTypeId: document.documentTypeId,
+                  numberHash: document.numberHash,
+                  blockedBy: adminUserId,
+                  reason,
+                },
+              });
+            }
+          }
+          await tx.auditLogs.create({
+            data: {
+              actorUserId: adminUserId,
+              actionType: "KYC_DOCUMENT_REVIEW",
+              entityName: "kyc.documents",
+              entityPk: id,
+              beforeState: { status: previous },
+              afterState: { status },
+            },
+          });
+          if (status === "BANNED") await revokeSessions(document.userId);
+          return { id, status };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      );
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "P2002"
+      ) {
+        throw new ApiException(...KYC_ERRORS.REVIEW_CONFLICT);
+      }
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "P2034"
+      ) {
+        throw new ApiException(...KYC_ERRORS.REVIEW_CONCURRENT);
+      }
+      throw error;
+    }
+  }
 
   async create(input: NewDocument) {
     const maxAttempts = 3;

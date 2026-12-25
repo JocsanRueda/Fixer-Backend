@@ -63,7 +63,7 @@ describe("private IAM endpoints", () => {
       .overrideProvider(PrismaService)
       .useValue(prisma)
       .overrideProvider(RedisService)
-      .useValue({})
+      .useValue({ get: vi.fn().mockResolvedValue(null) })
       .overrideProvider(ConfigService)
       .useValue({ getOrThrow: () => SECRET })
       .compile();

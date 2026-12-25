@@ -25,9 +25,14 @@ function setup() {
       userRoles: [{ roles: { code: "CLIENT" } }],
     }),
   };
-  const service = new AuthService(repository as never, {} as never, jwt, {
-    getOrThrow: () => SECRET,
-  } as never);
+  const service = new AuthService(
+    repository as never,
+    { get: vi.fn().mockResolvedValue(null) } as never,
+    jwt,
+    {
+      getOrThrow: () => SECRET,
+    } as never,
+  );
   const guard = new JwtAuthGuard(service);
   const rolesGuard = new RolesGuard(new Reflector());
   const request: { headers: { authorization?: string }; user?: unknown } = { headers: {} };

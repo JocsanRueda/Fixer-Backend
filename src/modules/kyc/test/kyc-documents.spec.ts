@@ -4,6 +4,7 @@ import { createHmac } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PrismaService } from "../../../core/prisma/prisma.service.js";
 import { StorageService } from "../../../storage/storage.service.js";
+import { AuthService } from "../../iam/auth/auth.service.js";
 import { DniHasherService } from "../dni-hasher.service.js";
 import { KycDocumentsRepository } from "../kyc-documents.repository.js";
 import { KycDocumentsService } from "../kyc-documents.service.js";
@@ -47,6 +48,7 @@ describe("KYC document submission", () => {
         { provide: ConfigService, useValue: new ConfigService({ DNI_HASH_PEPPER: PEPPER }) },
         { provide: StorageService, useValue: storage },
         { provide: KycDocumentsRepository, useValue: repository },
+        { provide: AuthService, useValue: {} },
       ],
     }).compile();
     service = module.get(KycDocumentsService);
