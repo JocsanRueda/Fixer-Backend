@@ -57,13 +57,15 @@ export class KycDocumentsRepository {
     status: ReviewStatus,
     reason: string | undefined,
     revokeSessions: (userId: string) => Promise<void>,
+    onApproved: (userId: string, tx: Prisma.TransactionClient) => Promise<void>,
   ) {
     if (status === "BANNED" && !reason?.trim()) {
       throw new ApiException(...KYC_ERRORS.BAN_REASON_REQUIRED);
     }
     const documentId = BigInt(id);
+    let result: { id: string; status: ReviewStatus; userId: string };
     try {
-      return await this.prisma.$transaction(
+      result = await this.prisma.$transaction(
         async (tx) => {
           const document = await tx.documents.findUnique({
             where: { id: documentId },
@@ -78,7 +80,10 @@ export class KycDocumentsRepository {
           });
           if (!document) throw new ApiException(...KYC_ERRORS.REVIEW_NOT_FOUND);
           const previous = document.verificationStatuses.code;
-          if (previous !== "PENDING" && !(previous === "APPROVED" && status === "BANNED")) {
+          if (
+            previous !== "PENDING" &&
+            !(previous === "APPROVED" && (status === "BANNED" || status === "APPROVED"))
+          ) {
             throw new ApiException(...KYC_ERRORS.INVALID_TRANSITION);
           }
           const blocked = await tx.blockedDocuments.findUnique({
@@ -87,6 +92,10 @@ export class KycDocumentsRepository {
           });
           if (blocked && status === "APPROVED") {
             throw new ApiException(...KYC_ERRORS.DOCUMENT_BLOCKED);
+          }
+          if (previous === "APPROVED" && status === "APPROVED") {
+            await onApproved(document.userId, tx);
+            return { id, status, userId: document.userId };
           }
           const next = await tx.verificationStatuses.findUniqueOrThrow({
             where: { code: status },
@@ -128,8 +137,8 @@ export class KycDocumentsRepository {
               afterState: { status },
             },
           });
-          if (status === "BANNED") await revokeSessions(document.userId);
-          return { id, status };
+          if (status === "APPROVED") await onApproved(document.userId, tx);
+          return { id, status, userId: document.userId };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       );
@@ -152,6 +161,8 @@ export class KycDocumentsRepository {
       }
       throw error;
     }
+    if (status === "BANNED") await revokeSessions(result.userId);
+    return { id: result.id, status: result.status };
   }
 
   async create(input: NewDocument) {

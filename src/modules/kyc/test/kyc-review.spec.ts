@@ -5,6 +5,7 @@ import { AuthService } from "../../iam/auth/auth.service.js";
 import { KycDocumentsRepository } from "../kyc-documents.repository.js";
 import { KycDocumentsService } from "../kyc-documents.service.js";
 import { KycVerifiedGuard } from "../kyc-verified.guard.js";
+import { WalletService } from "../../wallet/wallet.service.js";
 
 describe("KYC review", () => {
   const document = {
@@ -23,6 +24,7 @@ describe("KYC review", () => {
   };
   const prisma = { $transaction: vi.fn(), documents: { findFirst: vi.fn() } };
   const auth = { revokeAllRefreshTokens: vi.fn() };
+  const wallet = { ensureAccountForUser: vi.fn() };
   let repository: KycDocumentsRepository;
   let service: KycDocumentsService;
 
@@ -39,6 +41,7 @@ describe("KYC review", () => {
       {} as never,
       repository,
       auth as unknown as AuthService,
+      wallet as unknown as WalletService,
     );
   });
 
@@ -59,6 +62,7 @@ describe("KYC review", () => {
     expect(tx.auditLogs.create).toHaveBeenCalledOnce();
     expect(JSON.stringify(tx.auditLogs.create.mock.calls)).not.toContain(document.numberHash);
     expect(auth.revokeAllRefreshTokens).not.toHaveBeenCalled();
+    expect(wallet.ensureAccountForUser).toHaveBeenCalledWith("worker", "HNL", tx);
   });
 
   it("returns a conflict if approval violates a partial unique index", async () => {
@@ -67,6 +71,21 @@ describe("KYC review", () => {
       code: "KYC_REVIEW_CONFLICT",
       status: 409,
     });
+
+    expect(tx.auditLogs.create).not.toHaveBeenCalled();
+  });
+
+  it("retries an approval without changing the existing review", async () => {
+    tx.documents.findUnique.mockResolvedValue({
+      ...document,
+      verificationStatuses: { code: "APPROVED" },
+    });
+    await expect(service.review("7", "admin", { status: "APPROVED" })).resolves.toEqual({
+      id: "7",
+      status: "APPROVED",
+    });
+    expect(wallet.ensureAccountForUser).toHaveBeenCalledWith("worker", "HNL", tx);
+    expect(tx.documents.updateMany).not.toHaveBeenCalled();
     expect(tx.auditLogs.create).not.toHaveBeenCalled();
   });
 
@@ -76,6 +95,14 @@ describe("KYC review", () => {
       code: "KYC_REVIEW_CONCURRENT",
       status: 409,
     });
+  });
+
+  it("propagates wallet creation errors from the approval transaction", async () => {
+    wallet.ensureAccountForUser.mockRejectedValue(new Error("wallet unavailable"));
+    await expect(service.review("7", "admin", { status: "APPROVED" })).rejects.toThrow(
+      "wallet unavailable",
+    );
+    expect(auth.revokeAllRefreshTokens).not.toHaveBeenCalled();
   });
 
   it("does not approve a different pending record for a blocked identity", async () => {
@@ -128,18 +155,34 @@ describe("KYC review", () => {
   });
 
   it("rejects a missing ban reason before starting a transaction", async () => {
-    await expect(repository.review("7", "admin", "BANNED", " ", vi.fn())).rejects.toMatchObject({
+    await expect(
+      repository.review("7", "admin", "BANNED", " ", vi.fn(), vi.fn()),
+    ).rejects.toMatchObject({
       code: "KYC_BAN_REASON_REQUIRED",
       status: 400,
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it("propagates revocation failures from the transaction", async () => {
+  it("propagates revocation failures after the transaction", async () => {
     auth.revokeAllRefreshTokens.mockRejectedValue(new Error("Redis unavailable"));
     await expect(
       service.review("7", "admin", { status: "BANNED", reason: "Fraud" }),
     ).rejects.toThrow("Redis unavailable");
+  });
+
+  it("does not revoke sessions if commit fails after the callback", async () => {
+    prisma.$transaction.mockImplementationOnce(
+      async (fn: (value: typeof tx) => Promise<unknown>) => {
+        await fn(tx);
+        expect(auth.revokeAllRefreshTokens).not.toHaveBeenCalled();
+        throw { code: "P2034" };
+      },
+    );
+    await expect(
+      service.review("7", "admin", { status: "BANNED", reason: "Fraud" }),
+    ).rejects.toMatchObject({ code: "KYC_REVIEW_CONCURRENT" });
+    expect(auth.revokeAllRefreshTokens).not.toHaveBeenCalled();
   });
 
   it("rejects a concurrent transition", async () => {

@@ -27,6 +27,18 @@ describe("validateEnv", () => {
     expect(config.STORAGE_DOWNLOAD_TTL_SECONDS).toBe(120);
   });
 
+  it("validates the configurable wallet topup limit as a positive decimal", () => {
+    expect(validateEnv(validEnv).WALLET_TOPUP_MAX_AMOUNT).toBe("10000.00");
+    expect(
+      validateEnv({ ...validEnv, WALLET_TOPUP_MAX_AMOUNT: "250.50" }).WALLET_TOPUP_MAX_AMOUNT,
+    ).toBe("250.50");
+    for (const value of ["0", "-1", "1.234", "1000000000000", "invalid"]) {
+      expect(() => validateEnv({ ...validEnv, WALLET_TOPUP_MAX_AMOUNT: value })).toThrow(
+        "WALLET_TOPUP_MAX_AMOUNT",
+      );
+    }
+  });
+
   it("rejects database URLs that do not use port 5432", () => {
     expect(() =>
       validateEnv({

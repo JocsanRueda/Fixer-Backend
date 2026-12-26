@@ -55,6 +55,23 @@ the Prisma schema; this repository does not provide migrations for them.
 `PrismaService` is provided once by the global `CoreModule`; import its class
 from `src/core/prisma/prisma.service.ts` when injecting it.
 
+## Wallet
+
+Approving KYC creates the user's HNL wallet in the same transaction. Authenticated
+users can read it at `GET /api/v1/wallet/me` and page its ledger at
+`GET /api/v1/wallet/me/ledger` using `limit` (1–50, default 20) and `cursor`
+(omit it or leave it empty for the first page).
+Administrators can credit accounts through `POST /api/v1/wallet/admin/topup`
+with a unique `idempotencyKey`. Amounts are decimal strings.
+`WALLET_TOPUP_MAX_AMOUNT` sets the maximum per manual topup and defaults to
+`10000.00`; it must be a positive decimal with at most 12 integer and 2
+fractional digits. The database ledger trigger and audit-log constraints must
+be installed before using wallet operations.
+
+KYC ban session revocation runs after the database commit. If revocation fails,
+the ban remains committed and the error must be investigated and session
+revocation retried operationally.
+
 ## Storage configuration
 
 The application requires the following environment variables at startup, even

@@ -67,6 +67,8 @@ export class StorageService {
 
     const expiresInSeconds = this.configService.getOrThrow<number>("STORAGE_UPLOAD_TTL_SECONDS");
 
+    console.warn(`Creating KYC upload URL for user: ${userId}, file: ${JSON.stringify(file)}`);
+
     const command = new PutObjectCommand({
       Bucket: this.configService.getOrThrow<string>("STORAGE_BUCKET"),
       Key: objectKey,
@@ -78,6 +80,7 @@ export class StorageService {
       const uploadUrl = await getSignedUrl(this.s3ClientProvider.getClient(), command, {
         expiresIn: expiresInSeconds,
         signableHeaders: new Set(["content-type", "content-length"]),
+        unhoistableHeaders: new Set(["x-amz-meta-filekind"]),
       });
       return { uploadUrl, objectKey, expiresInSeconds, providerCode: this.providerCode() };
     } catch {
@@ -126,6 +129,7 @@ export class StorageService {
     const fileKind = KYC_FILE_KINDS.find((kind) => kind === object.Metadata?.filekind);
 
     const sizeBytes = object.ContentLength;
+
     if (
       !contentType ||
       !fileKind ||

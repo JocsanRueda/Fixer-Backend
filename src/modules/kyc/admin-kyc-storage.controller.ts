@@ -39,13 +39,10 @@ export class AdminKycStorageController {
   @ApiBadRequestResponse({ type: ApiErrorResponseDto, description: "Invalid document file ID" })
   @ApiNotFoundResponse({ type: ApiErrorResponseDto, description: "Document file not found" })
   createViewUrl(@Param("documentId") documentId: string) {
-    if (!/^[1-9]\d{0,18}$/.test(documentId)) {
+    if (!/^[0-9]\d{0,18}$/.test(documentId)) {
       throw new ApiException(...KYC_ERRORS.INVALID_DOCUMENT_ID);
     }
-    const fileId = BigInt(documentId);
-    if (fileId > 9223372036854775807n) {
-      throw new ApiException(...KYC_ERRORS.INVALID_DOCUMENT_ID);
-    }
-    return this.kycStorage.createViewUrl(fileId);
+
+    return this.kycStorage.createViewUrl(documentId);
   }
 }

@@ -1,0 +1,194 @@
+import { randomUUID } from "node:crypto";
+import { Injectable } from "@nestjs/common";
+import { ApiException } from "../../core/http/api-exception.js";
+import { hasPostgresErrorCode } from "../../core/prisma/postgres-error.js";
+import { PrismaService } from "../../core/prisma/prisma.service.js";
+import { Prisma } from "../../generated/prisma/client.js";
+import type { accounts } from "../../generated/prisma/client.js";
+import {
+  WALLET_ACCOUNT_STATUSES,
+  WALLET_AUDIT,
+  WALLET_ERRORS,
+  WALLET_REFERENCE_TYPES,
+  WALLET_TRANSACTION_DIRECTIONS,
+  WALLET_TRANSACTION_TYPES,
+  WALLENT_CURRENCIES,
+} from "./wallet.const.js";
+
+type ManualTopup = {
+  id: string;
+  adminUserId: string;
+  userId: string;
+  currencyIso: string;
+  amount: Prisma.Decimal;
+  idempotencyKey: string;
+  description: string;
+  reason: string;
+  referenceNote?: string;
+};
+
+export type WalletTransaction = Prisma.TransactionClient;
+
+@Injectable()
+export class WalletRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  private transaction<T>(callback: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(callback);
+  }
+
+  async ensureAccount(
+    userId: string,
+    currencyIso: string,
+    tx?: Prisma.TransactionClient,
+  ): Promise<Prisma.accountsGetPayload<object>> {
+    if (!tx) {
+      return this.transaction((transaction) =>
+        this.ensureAccount(userId, currencyIso, transaction),
+      );
+    }
+    const [currency, activeStatus] = await Promise.all([
+      tx.currencies.findUniqueOrThrow({ where: { iso: currencyIso }, select: { id: true } }),
+      tx.accountStatuses.findUniqueOrThrow({
+        where: { code: WALLET_ACCOUNT_STATUSES.ACTIVE },
+        select: { id: true },
+      }),
+    ]);
+    await tx.accounts.createMany({
+      data: [{ id: randomUUID(), userId, currencyId: currency.id, statusId: activeStatus.id }],
+      skipDuplicates: true,
+    });
+    return tx.accounts.findUniqueOrThrow({
+      where: { userId_currencyId: { userId, currencyId: currency.id } },
+    });
+  }
+
+  findAccount(userId: string) {
+    return this.prisma.accounts.findFirst({
+      where: { userId, currencies: { iso: WALLENT_CURRENCIES.HNL } },
+      include: { currencies: true, accountStatuses: true },
+    });
+  }
+
+  findLedgerAnchor(id: string) {
+    return this.prisma.ledgerEntries.findUnique({
+      where: { id },
+      select: { accountId: true, createdAt: true },
+    });
+  }
+
+  findLedgerEntries(accountId: string, limit: number, cursorId?: string) {
+    return this.prisma.ledgerEntries.findMany({
+      where: { accountId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+      take: limit + 1,
+      include: { transactionTypes: true, transactionDirections: true, referenceTypes: true },
+    });
+  }
+
+  private findCurrency(iso: string, tx: Prisma.TransactionClient) {
+    return tx.currencies.findUnique({ where: { iso }, select: { id: true, iso: true } });
+  }
+
+  private async lockAccount(userId: string, currencyId: bigint, tx: Prisma.TransactionClient) {
+    const accounts = await tx.$queryRaw<Pick<accounts, "id" | "statusId" | "balance">[]>`
+      SELECT id, status_id AS "statusId", balance FROM wallet.accounts
+      WHERE user_id = ${userId}::uuid AND currency_id = ${currencyId}::bigint
+      FOR UPDATE
+    `;
+    return accounts[0];
+  }
+
+  private async findTopupCatalogs(tx: Prisma.TransactionClient) {
+    const [active, direction, type, reference] = await Promise.all([
+      tx.accountStatuses.findUniqueOrThrow({
+        where: { code: WALLET_ACCOUNT_STATUSES.ACTIVE },
+        select: { id: true },
+      }),
+      tx.transactionDirections.findUniqueOrThrow({
+        where: { code: WALLET_TRANSACTION_DIRECTIONS.CREDIT },
+        select: { id: true },
+      }),
+      tx.transactionTypes.findUniqueOrThrow({
+        where: { code: WALLET_TRANSACTION_TYPES.TOPUP },
+        select: { id: true },
+      }),
+      tx.referenceTypes.findUniqueOrThrow({
+        where: { code: WALLET_REFERENCE_TYPES.MANUAL_ADJUSTMENT },
+        select: { id: true },
+      }),
+    ]);
+    return { active, direction, type, reference };
+  }
+
+  private createLedgerEntry(
+    data: Omit<Prisma.ledgerEntriesUncheckedCreateInput, "balanceAfter">,
+    tx: Prisma.TransactionClient,
+  ) {
+    return tx.ledgerEntries.create({ data });
+  }
+
+  private createAuditLog(data: Prisma.auditLogsUncheckedCreateInput, tx: Prisma.TransactionClient) {
+    return tx.auditLogs.create({ data });
+  }
+
+  async createManualTopup(input: ManualTopup, tx?: Prisma.TransactionClient) {
+    if (tx) return this.insertManualTopup(input, tx);
+    try {
+      return await this.transaction((transaction) => this.insertManualTopup(input, transaction));
+    } catch (error) {
+      if (hasPostgresErrorCode(error, "P2002")) {
+        throw new ApiException(...WALLET_ERRORS.IDEMPOTENCY_CONFLICT);
+      }
+      if (hasPostgresErrorCode(error, "P0001") || hasPostgresErrorCode(error, "23514")) {
+        throw new ApiException(...WALLET_ERRORS.CONSTRAINT);
+      }
+      throw error;
+    }
+  }
+
+  private async insertManualTopup(input: ManualTopup, tx: Prisma.TransactionClient) {
+    const currency = await this.findCurrency(input.currencyIso, tx);
+    if (!currency) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
+    const account = await this.lockAccount(input.userId, currency.id, tx);
+    if (!account) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
+    const { active, direction, type, reference } = await this.findTopupCatalogs(tx);
+    if (account.statusId !== active.id) throw new ApiException(...WALLET_ERRORS.ACCOUNT_INACTIVE);
+    const entry = await this.createLedgerEntry(
+      {
+        id: input.id,
+        accountId: account.id,
+        typeId: type.id,
+        directionId: direction.id,
+        amount: input.amount,
+        referenceTypeId: reference.id,
+        referenceId: input.id,
+        createdBy: input.adminUserId,
+        idempotencyKey: input.idempotencyKey,
+        description: input.description,
+      },
+      tx,
+    );
+    if (entry.balanceAfter === null) throw new Error("Ledger trigger did not set balance_after");
+    await this.createAuditLog(
+      {
+        actorUserId: input.adminUserId,
+        actionType: WALLET_AUDIT.TOPUP_ACTION,
+        entityName: WALLET_AUDIT.LEDGER_ENTITY,
+        entityPk: input.id,
+        beforeState: { balance: account.balance.toFixed(2) },
+        afterState: {
+          accountId: account.id,
+          currencyIso: currency.iso,
+          amount: input.amount.toFixed(2),
+          balance: entry.balanceAfter.toFixed(2),
+          reason: input.reason,
+          referenceNote: input.referenceNote ?? null,
+        },
+      },
+      tx,
+    );
+    return { id: entry.id, createdAt: entry.createdAt, balanceAfter: entry.balanceAfter };
+  }
+}

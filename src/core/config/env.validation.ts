@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DEFAULT_WALLET_TOPUP_MAX_AMOUNT, WALLET_TOPUP_MAX_AMOUNT_KEY } from "./env.const.js";
 
 const envSchema = z
   .object({
@@ -28,6 +29,10 @@ const envSchema = z
       }),
     JWT_SECRET: z.string().trim().min(32),
     JWT_EXPIRES_IN: z.string().default("15m"),
+    [WALLET_TOPUP_MAX_AMOUNT_KEY]: z
+      .string()
+      .regex(/^(?!0+(?:\.0{1,2})?$)\d{1,12}(?:\.\d{1,2})?$/)
+      .default(DEFAULT_WALLET_TOPUP_MAX_AMOUNT),
     DNI_HASH_PEPPER: z.string().trim().min(16),
     STORAGE_ENDPOINT: z
       .string()

@@ -9,6 +9,7 @@ import { CoreModule } from "./core/core.module.js";
 import { AuthModule } from "./modules/iam/auth/auth.module.js";
 import { UsersModule } from "./modules/iam/users/users.module.js";
 import { KycModule } from "./modules/kyc/kyc.module.js";
+import { WalletModule } from "./modules/wallet/wallet.module.js";
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -31,6 +32,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AuthModule,
     UsersModule,
     KycModule,
+    WalletModule,
   ],
   controllers: [AppController],
   providers: [AppService],

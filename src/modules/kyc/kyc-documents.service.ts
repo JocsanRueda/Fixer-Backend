@@ -7,6 +7,7 @@ import { KycDocumentsRepository } from "./kyc-documents.repository.js";
 import { KYC_ERRORS } from "./kyc.const.js";
 import { AuthService } from "../iam/auth/auth.service.js";
 import { ReviewDocumentDto } from "./dto/review-document.dto.js";
+import { WalletService } from "../wallet/wallet.service.js";
 
 @Injectable()
 export class KycDocumentsService {
@@ -15,11 +16,19 @@ export class KycDocumentsService {
     private readonly hasher: DniHasherService,
     private readonly repository: KycDocumentsRepository,
     private readonly auth: AuthService,
+    private readonly wallet: WalletService,
   ) {}
 
   async review(id: string, adminUserId: string, dto: ReviewDocumentDto) {
-    return this.repository.review(id, adminUserId, dto.status, dto.reason, (userId) =>
-      this.auth.revokeAllRefreshTokens(userId),
+    return this.repository.review(
+      id,
+      adminUserId,
+      dto.status,
+      dto.reason,
+      (userId) => this.auth.revokeAllRefreshTokens(userId),
+      async (userId, tx) => {
+        await this.wallet.ensureAccountForUser(userId, "HNL", tx);
+      },
     );
   }
 

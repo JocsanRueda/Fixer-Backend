@@ -117,7 +117,7 @@ describe("KYC storage endpoints", () => {
       .post("/api/v1/admin/kyc/documents/1/view-urls")
       .expect("Cache-Control", "no-store")
       .expect(201);
-    expect(repository.findFile).toHaveBeenCalledWith(1n);
+    expect(repository.findFile).toHaveBeenCalledWith("1");
     expect(storage.createKycViewUrl).toHaveBeenCalledWith("private-key", "S3");
     const invalid = await request(app.getHttpServer())
       .post("/api/v1/admin/kyc/documents/invalid/view-urls")

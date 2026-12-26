@@ -16,8 +16,8 @@ export class KycStorageService {
     return this.storage.createKycUploadUrl(userId, dto);
   }
 
-  async createViewUrl(fileId: bigint) {
-    const file = await this.repository.findFile(fileId);
+  async createViewUrl(id: string) {
+    const file = await this.repository.findFile(id);
     if (!file) {
       throw new ApiException(...KYC_ERRORS.DOCUMENT_NOT_FOUND);
     }
