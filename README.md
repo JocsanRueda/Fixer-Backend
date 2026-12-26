@@ -68,6 +68,34 @@ with a unique `idempotencyKey`. Amounts are decimal strings.
 fractional digits. The database ledger trigger and audit-log constraints must
 be installed before using wallet operations.
 
+Internally, `WalletService` can calculate a commission, check available balance,
+and charge an assignment through the ledger. A balance check does not reserve
+funds; the charge locks and checks the account again. Marketplace owns the
+promotional quota and must lock `marketplace.worker_counters` before calling
+`chargeCommission` with its transaction. The caller must propagate errors so the
+entire transaction rolls back; errors raised when the outer transaction commits
+must be handled by the outer caller. Zero-fee assignments produce no ledger
+entry, so their idempotency is the caller's responsibility.
+
+The commission error contract maps PostgreSQL `P0001` and `23514` to
+`WALLET_INSUFFICIENT_BALANCE`. The current database trigger also uses `P0001`
+for other errors, and `23514` can indicate other failed checks, so these codes
+alone do not establish the underlying cause.
+
+The optional wallet integration suite requires a **new, empty local database**
+named `wallet_integration_*`. It refuses non-local URLs and databases already
+containing the fixture schemas. It installs a minimal wallet schema and the
+exported ledger triggers, not the complete development schema. Never point it
+at Supabase or an existing database:
+
+```bash
+WALLET_TEST_DATABASE_URL='postgresql://LOCAL_USER@127.0.0.1:5432/wallet_integration_example' \
+  pnpm exec vitest run src/modules/wallet/test/wallet.integration.spec.ts
+```
+
+Without that variable the integration suite is skipped. Use a fresh disposable
+database for every run.
+
 KYC ban session revocation runs after the database commit. If revocation fails,
 the ban remains committed and the error must be investigated and session
 revocation retried operationally.
