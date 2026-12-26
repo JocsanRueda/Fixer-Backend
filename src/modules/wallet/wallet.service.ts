@@ -8,7 +8,9 @@ import {
 import { ApiException } from "../../core/http/api-exception.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import type { AdminTopupDto, LedgerQueryDto } from "./dto/wallet.dto.js";
+import type { ChargeCommissionParams, ChargeCommissionResult } from "./types/wallet.type.js";
 import {
+  WALLET_ACCOUNT_STATUSES,
   WALLET_ERRORS,
   WALLET_REFERENCE_TYPES,
   WALLET_TRANSACTION_DIRECTIONS,
@@ -31,6 +33,56 @@ export class WalletService {
     tx?: WalletTransaction,
   ) {
     return this.repository.ensureAccount(userId, currencyIso, tx);
+  }
+
+  calculateCommissionAmount(
+    agreedPrice: Prisma.Decimal,
+    rateRatio: Prisma.Decimal,
+    minorUnit = 2,
+  ): Prisma.Decimal {
+    if (
+      !agreedPrice.isFinite() ||
+      !agreedPrice.gt(0) ||
+      !rateRatio.isFinite() ||
+      rateRatio.lt(0) ||
+      rateRatio.gt(1) ||
+      !Number.isInteger(minorUnit) ||
+      minorUnit < 0 ||
+      minorUnit > 1_000_000_000
+    ) {
+      throw new ApiException(...WALLET_ERRORS.INVALID_COMMISSION);
+    }
+    return agreedPrice.mul(rateRatio).toDecimalPlaces(minorUnit, Prisma.Decimal.ROUND_HALF_UP);
+  }
+
+  async hasSufficientBalance(
+    userId: string,
+    requiredAmount: Prisma.Decimal,
+    currencyIso: string = WALLENT_CURRENCIES.HNL,
+  ): Promise<boolean> {
+    const account = await this.repository.findAccountBalance(userId, currencyIso);
+    return (
+      account !== null &&
+      account.accountStatuses.code === WALLET_ACCOUNT_STATUSES.ACTIVE &&
+      account.balance.gte(requiredAmount)
+    );
+  }
+
+  async chargeCommission(
+    params: ChargeCommissionParams,
+    tx?: WalletTransaction,
+  ): Promise<ChargeCommissionResult> {
+    if (
+      !params.amount.isFinite() ||
+      params.amount.lt(0) ||
+      params.amount.decimalPlaces() > 2 ||
+      typeof params.idempotencyKey !== "string" ||
+      Array.from(params.idempotencyKey).length < 1 ||
+      Array.from(params.idempotencyKey).length > 120
+    ) {
+      throw new ApiException(...WALLET_ERRORS.INVALID_COMMISSION);
+    }
+    return this.repository.chargeCommission(params, tx);
   }
 
   private async getAccount(userId: string) {

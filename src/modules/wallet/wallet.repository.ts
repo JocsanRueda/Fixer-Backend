@@ -5,6 +5,7 @@ import { hasPostgresErrorCode } from "../../core/prisma/postgres-error.js";
 import { PrismaService } from "../../core/prisma/prisma.service.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import type { accounts } from "../../generated/prisma/client.js";
+import type { ChargeCommissionParams, ChargeCommissionResult } from "./types/wallet.type.js";
 import {
   WALLET_ACCOUNT_STATUSES,
   WALLET_AUDIT,
@@ -70,6 +71,13 @@ export class WalletRepository {
     });
   }
 
+  findAccountBalance(userId: string, currencyIso: string) {
+    return this.prisma.accounts.findFirst({
+      where: { userId, currencies: { iso: currencyIso } },
+      select: { balance: true, accountStatuses: { select: { code: true } } },
+    });
+  }
+
   findLedgerAnchor(id: string) {
     return this.prisma.ledgerEntries.findUnique({
       where: { id },
@@ -131,6 +139,93 @@ export class WalletRepository {
 
   private createAuditLog(data: Prisma.auditLogsUncheckedCreateInput, tx: Prisma.TransactionClient) {
     return tx.auditLogs.create({ data });
+  }
+
+  async chargeCommission(
+    input: ChargeCommissionParams,
+    tx?: Prisma.TransactionClient,
+  ): Promise<ChargeCommissionResult> {
+    try {
+      return tx
+        ? await this.insertCommission(input, tx)
+        : await this.transaction((transaction) => this.insertCommission(input, transaction));
+    } catch (error) {
+      if (hasPostgresErrorCode(error, "P2002") || hasPostgresErrorCode(error, "23505")) {
+        throw new ApiException(...WALLET_ERRORS.DUPLICATE_CHARGE);
+      }
+      if (hasPostgresErrorCode(error, "P0001") || hasPostgresErrorCode(error, "23514")) {
+        throw new ApiException(...WALLET_ERRORS.INSUFFICIENT_BALANCE);
+      }
+      if (hasPostgresErrorCode(error, "40P01")) {
+        throw new ApiException(...WALLET_ERRORS.CONCURRENT_CONFLICT);
+      }
+      throw error;
+    }
+  }
+
+  private async insertCommission(
+    input: ChargeCommissionParams,
+    tx: Prisma.TransactionClient,
+  ): Promise<ChargeCommissionResult> {
+    const currency = await this.findCurrency(input.currencyIso ?? WALLENT_CURRENCIES.HNL, tx);
+    if (!currency) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
+    const account = await this.lockAccount(input.userId, currency.id, tx);
+    if (!account) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
+    if (input.amount.isZero()) {
+      return { debited: false, reason: "ZERO_FEE_EXEMPT", balanceAfter: account.balance };
+    }
+
+    const active = await tx.accountStatuses.findUniqueOrThrow({
+      where: { code: WALLET_ACCOUNT_STATUSES.ACTIVE },
+      select: { id: true },
+    });
+    if (account.statusId !== active.id) throw new ApiException(...WALLET_ERRORS.ACCOUNT_INACTIVE);
+    const direction = await tx.transactionDirections.findUniqueOrThrow({
+      where: { code: WALLET_TRANSACTION_DIRECTIONS.DEBIT },
+      select: { id: true },
+    });
+    const type = await tx.transactionTypes.findUniqueOrThrow({
+      where: { code: WALLET_TRANSACTION_TYPES.COMMISSION_DEBIT },
+      select: { id: true },
+    });
+    const reference = await tx.referenceTypes.findUniqueOrThrow({
+      where: { code: WALLET_REFERENCE_TYPES.ASSIGNMENT },
+      select: { id: true },
+    });
+    const duplicate = await tx.ledgerEntries.findFirst({
+      where: {
+        OR: [
+          { idempotencyKey: input.idempotencyKey },
+          {
+            accountId: account.id,
+            typeId: type.id,
+            referenceTypeId: reference.id,
+            referenceId: input.assignmentId,
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    if (duplicate) throw new ApiException(...WALLET_ERRORS.DUPLICATE_CHARGE);
+    if (account.balance.lt(input.amount)) {
+      throw new ApiException(...WALLET_ERRORS.INSUFFICIENT_BALANCE);
+    }
+    const entry = await this.createLedgerEntry(
+      {
+        id: randomUUID(),
+        accountId: account.id,
+        typeId: type.id,
+        directionId: direction.id,
+        amount: input.amount,
+        referenceTypeId: reference.id,
+        referenceId: input.assignmentId,
+        createdBy: null,
+        idempotencyKey: input.idempotencyKey,
+      },
+      tx,
+    );
+    if (entry.balanceAfter === null) throw new Error("Ledger trigger did not set balance_after");
+    return { debited: true, ledgerEntryId: entry.id, balanceAfter: entry.balanceAfter };
   }
 
   async createManualTopup(input: ManualTopup, tx?: Prisma.TransactionClient) {

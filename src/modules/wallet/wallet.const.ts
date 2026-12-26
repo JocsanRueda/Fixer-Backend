@@ -23,6 +23,26 @@ export const WALLET_ERRORS = {
     "WALLET_CONSTRAINT_VIOLATION",
     "Wallet transaction could not be applied.",
   ],
+  INVALID_COMMISSION: [
+    HttpStatus.BAD_REQUEST,
+    "WALLET_INVALID_COMMISSION",
+    "Invalid commission parameters.",
+  ],
+  INSUFFICIENT_BALANCE: [
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    "WALLET_INSUFFICIENT_BALANCE",
+    "Wallet balance is insufficient.",
+  ],
+  DUPLICATE_CHARGE: [
+    HttpStatus.CONFLICT,
+    "WALLET_DUPLICATE_CHARGE",
+    "Commission has already been charged.",
+  ],
+  CONCURRENT_CONFLICT: [
+    HttpStatus.CONFLICT,
+    "WALLET_CONCURRENT_CONFLICT",
+    "Concurrent wallet transaction conflict.",
+  ],
 } as const;
 
 export const WALLENT_CURRENCIES = {
@@ -36,14 +56,17 @@ export const WALLET_ACCOUNT_STATUSES = {
 
 export const WALLET_TRANSACTION_DIRECTIONS = {
   CREDIT: "CREDIT",
+  DEBIT: "DEBIT",
 } as const;
 
 export const WALLET_TRANSACTION_TYPES = {
   TOPUP: "TOPUP",
+  COMMISSION_DEBIT: "COMMISSION_DEBIT",
 } as const;
 
 export const WALLET_REFERENCE_TYPES = {
   MANUAL_ADJUSTMENT: "MANUAL_ADJUSTMENT",
+  ASSIGNMENT: "ASSIGNMENT",
 } as const;
 
 export const WALLET_AUDIT = {

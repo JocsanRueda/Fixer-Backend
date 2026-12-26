@@ -1,0 +1,219 @@
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { ConfigService } from "@nestjs/config";
+import { Pool } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PrismaService } from "../../../core/prisma/prisma.service.js";
+import { Prisma } from "../../../generated/prisma/client.js";
+import { WalletRepository } from "../wallet.repository.js";
+import { WalletService } from "../wallet.service.js";
+
+const databaseUrl = process.env.WALLET_TEST_DATABASE_URL;
+
+describe.skipIf(!databaseUrl)("wallet commission PostgreSQL integration", () => {
+  let pool: Pool;
+  let prisma: PrismaService;
+  let service: WalletService;
+
+  beforeAll(async () => {
+    if (!databaseUrl) throw new Error("WALLET_TEST_DATABASE_URL is required");
+    const url = new URL(databaseUrl);
+    if (
+      !["postgres:", "postgresql:"].includes(url.protocol) ||
+      !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
+      !/^\/wallet_integration_[a-z0-9_]+$/.test(url.pathname) ||
+      url.search !== ""
+    ) {
+      throw new Error(
+        "Wallet integration tests require a dedicated local wallet_integration_* database",
+      );
+    }
+
+    pool = new Pool({ connectionString: databaseUrl });
+    const client = await pool.connect();
+    try {
+      const schemas = await client.query<{ nspname: string }>(
+        "SELECT nspname FROM pg_namespace WHERE nspname = ANY($1::text[])",
+        [["core", "wallet", "marketplace"]],
+      );
+      if (schemas.rows.length !== 0) throw new Error("Integration database must be empty");
+      const sql = await readFile(
+        new URL("./wallet-integration-fixture.sql", import.meta.url),
+        "utf8",
+      );
+      await client.query("BEGIN");
+      try {
+        await client.query(sql);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      }
+    } finally {
+      client.release();
+    }
+
+    prisma = new PrismaService(new ConfigService({ DATABASE_URL: databaseUrl }));
+    await prisma.onModuleInit();
+    service = new WalletService(new WalletRepository(prisma), new ConfigService());
+  });
+
+  afterAll(async () => {
+    if (prisma) await prisma.onModuleDestroy();
+    if (pool) await pool.end();
+  });
+
+  async function fundedAccount() {
+    const userId = randomUUID();
+    const accountId = randomUUID();
+    await pool.query(
+      "INSERT INTO wallet.accounts (id, user_id, currency_id, status_id) VALUES ($1, $2, 1, 1)",
+      [accountId, userId],
+    );
+    await pool.query(
+      `INSERT INTO wallet.ledger_entries
+        (id, account_id, type_id, direction_id, amount, idempotency_key)
+       VALUES ($1, $2, 1, 1, 100.00, $3)`,
+      [randomUUID(), accountId, randomUUID()],
+    );
+    return { userId, accountId };
+  }
+
+  async function state(accountId: string) {
+    const balance = await pool.query<{ balance: string }>(
+      "SELECT balance FROM wallet.accounts WHERE id = $1",
+      [accountId],
+    );
+    const entries = await pool.query<{
+      amount: string;
+      balance_after: string;
+      created_by: string | null;
+    }>(
+      `SELECT amount, balance_after, created_by FROM wallet.ledger_entries
+       WHERE account_id = $1 AND type_id = 2`,
+      [accountId],
+    );
+    return { balance: balance.rows[0].balance, entries: entries.rows };
+  }
+
+  it("serializes concurrent debits and preserves the trigger balance", async () => {
+    const { userId, accountId } = await fundedAccount();
+    const results = await Promise.all(
+      [randomUUID(), randomUUID()].map((assignmentId) =>
+        service
+          .chargeCommission({
+            userId,
+            assignmentId,
+            amount: new Prisma.Decimal("80.00"),
+            idempotencyKey: randomUUID(),
+          })
+          .then(
+            (value) => ({ value }),
+            (error: unknown) => ({ error }),
+          ),
+      ),
+    );
+    const successes = results.filter((result) => "value" in result);
+    const failures = results.filter((result) => "error" in result);
+    expect(successes).toHaveLength(1);
+    expect(successes[0]).toMatchObject({
+      value: { debited: true, balanceAfter: new Prisma.Decimal("20") },
+    });
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toMatchObject({
+      error: { status: 422, code: "WALLET_INSUFFICIENT_BALANCE" },
+    });
+    expect(await state(accountId)).toEqual({
+      balance: "20.00",
+      entries: [{ amount: "80.00", balance_after: "20.00", created_by: null }],
+    });
+  });
+
+  it("rejects retries by key and by assignment without a second debit", async () => {
+    const { userId, accountId } = await fundedAccount();
+    const params = {
+      userId,
+      assignmentId: randomUUID(),
+      amount: new Prisma.Decimal("80"),
+      idempotencyKey: randomUUID(),
+    };
+    await service.chargeCommission(params);
+    await expect(
+      service.chargeCommission({ ...params, assignmentId: randomUUID() }),
+    ).rejects.toMatchObject({ status: 409, code: "WALLET_DUPLICATE_CHARGE" });
+    await expect(
+      service.chargeCommission({ ...params, idempotencyKey: randomUUID() }),
+    ).rejects.toMatchObject({ status: 409, code: "WALLET_DUPLICATE_CHARGE" });
+    expect(await state(accountId)).toEqual({
+      balance: "20.00",
+      entries: [{ amount: "80.00", balance_after: "20.00", created_by: null }],
+    });
+  });
+
+  it("enforces a global idempotency key for concurrent charges to different accounts", async () => {
+    const accounts = await Promise.all([fundedAccount(), fundedAccount()]);
+    const key = randomUUID();
+    const results = await Promise.all(
+      accounts.map(({ userId }) =>
+        service
+          .chargeCommission({
+            userId,
+            assignmentId: randomUUID(),
+            amount: new Prisma.Decimal("80"),
+            idempotencyKey: key,
+          })
+          .then(
+            (value) => ({ value }),
+            (error: unknown) => ({ error }),
+          ),
+      ),
+    );
+    expect(results.filter((result) => "value" in result)).toHaveLength(1);
+    expect(results.filter((result) => "error" in result)).toMatchObject([
+      { error: { status: 409, code: "WALLET_DUPLICATE_CHARGE" } },
+    ]);
+    const states = await Promise.all(accounts.map(({ accountId }) => state(accountId)));
+    expect(states.map((value) => value.balance).sort()).toEqual(["100.00", "20.00"]);
+    expect(states.flatMap((value) => value.entries)).toEqual([
+      { amount: "80.00", balance_after: "20.00", created_by: null },
+    ]);
+  });
+
+  it("does not create a debit for a zero fee", async () => {
+    const { userId, accountId } = await fundedAccount();
+    await expect(
+      service.chargeCommission({
+        userId,
+        assignmentId: randomUUID(),
+        amount: new Prisma.Decimal("0"),
+        idempotencyKey: randomUUID(),
+      }),
+    ).resolves.toEqual({
+      debited: false,
+      reason: "ZERO_FEE_EXEMPT",
+      balanceAfter: new Prisma.Decimal("100"),
+    });
+    expect(await state(accountId)).toEqual({ balance: "100.00", entries: [] });
+  });
+
+  it("rolls back the ledger and balance when assignment insertion fails later", async () => {
+    const { userId, accountId } = await fundedAccount();
+    const assignmentId = randomUUID();
+    await pool.query("INSERT INTO marketplace.assignments (id) VALUES ($1)", [assignmentId]);
+    await expect(
+      prisma.$transaction(async (tx) => {
+        await service.chargeCommission(
+          {
+            userId,
+            assignmentId,
+            amount: new Prisma.Decimal("80"),
+            idempotencyKey: randomUUID(),
+          },
+          tx,
+        );
+        await tx.$executeRaw`INSERT INTO marketplace.assignments (id) VALUES (${assignmentId}::uuid)`;
+      }),
+    ).rejects.toThrow();
+    expect(await state(accountId)).toEqual({ balance: "100.00", entries: [] });
+  });
+});

@@ -26,7 +26,7 @@ describe("WalletService", () => {
     transactionDirections: { findUniqueOrThrow: vi.fn() },
     transactionTypes: { findUniqueOrThrow: vi.fn() },
     referenceTypes: { findUniqueOrThrow: vi.fn() },
-    ledgerEntries: { create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
+    ledgerEntries: { create: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
     auditLogs: { create: vi.fn() },
     $queryRaw: vi.fn(),
   };
@@ -342,5 +342,199 @@ describe("WalletService", () => {
     await expect(service.topup("admin", dto)).rejects.toMatchObject({ status: 422 });
     expect(tx.ledgerEntries.create).not.toHaveBeenCalled();
     expect(tx.auditLogs.create).not.toHaveBeenCalled();
+  });
+
+  describe("commission", () => {
+    const commission = {
+      userId: dto.userId,
+      assignmentId: "00000000-0000-4000-8000-000000000003",
+      amount: new Prisma.Decimal("80.00"),
+      idempotencyKey: "commission-1",
+    };
+
+    beforeEach(() => {
+      tx.$queryRaw.mockResolvedValue([
+        { id: account.id, statusId: 1, balance: new Prisma.Decimal("100.00") },
+      ]);
+      tx.ledgerEntries.findFirst.mockResolvedValue(null);
+      tx.ledgerEntries.create.mockImplementation(({ data }: { data: { id: string } }) =>
+        Promise.resolve({ id: data.id, balanceAfter: new Prisma.Decimal("20.00") }),
+      );
+    });
+
+    it("calculates ratios and rounds half up without floating-point arithmetic", () => {
+      expect(
+        service.calculateCommissionAmount(new Prisma.Decimal("10.05"), new Prisma.Decimal("0.1")),
+      ).toEqual(new Prisma.Decimal("1.01"));
+      expect(
+        service.calculateCommissionAmount(new Prisma.Decimal("10.05"), new Prisma.Decimal("0")),
+      ).toEqual(new Prisma.Decimal("0"));
+      expect(
+        service.calculateCommissionAmount(new Prisma.Decimal("10.05"), new Prisma.Decimal("1"), 1),
+      ).toEqual(new Prisma.Decimal("10.1"));
+    });
+
+    it.each([
+      ["0", "0.1"],
+      ["1", "-0.1"],
+      ["1", "1.0001"],
+      ["NaN", "0.1"],
+      ["1", "NaN"],
+    ])("rejects invalid price %s or ratio %s", (price, ratio) => {
+      expect(() =>
+        service.calculateCommissionAmount(new Prisma.Decimal(price), new Prisma.Decimal(ratio)),
+      ).toThrow();
+    });
+
+    it("checks balance only for an active account in the requested currency", async () => {
+      tx.accounts.findFirst.mockResolvedValueOnce({
+        balance: new Prisma.Decimal("80"),
+        accountStatuses: { code: "ACTIVE" },
+      });
+      await expect(
+        service.hasSufficientBalance(dto.userId, new Prisma.Decimal("80"), "USD"),
+      ).resolves.toBe(true);
+      expect(tx.accounts.findFirst).toHaveBeenLastCalledWith({
+        where: { userId: dto.userId, currencies: { iso: "USD" } },
+        select: { balance: true, accountStatuses: { select: { code: true } } },
+      });
+      for (const result of [
+        null,
+        { balance: new Prisma.Decimal("100"), accountStatuses: { code: "SUSPENDED" } },
+        { balance: new Prisma.Decimal("100"), accountStatuses: { code: "CLOSED" } },
+        { balance: new Prisma.Decimal("79.99"), accountStatuses: { code: "ACTIVE" } },
+      ]) {
+        tx.accounts.findFirst.mockResolvedValueOnce(result);
+        await expect(
+          service.hasSufficientBalance(dto.userId, new Prisma.Decimal("80")),
+        ).resolves.toBe(false);
+      }
+    });
+
+    it("does not insert an entry for an exemption", async () => {
+      await expect(
+        service.chargeCommission({ ...commission, amount: new Prisma.Decimal("0.00") }),
+      ).resolves.toEqual({
+        debited: false,
+        reason: "ZERO_FEE_EXEMPT",
+        balanceAfter: new Prisma.Decimal("100"),
+      });
+      expect(tx.ledgerEntries.create).not.toHaveBeenCalled();
+    });
+
+    it.each(["-0.01", "0.001", "NaN", "Infinity"])(
+      "rejects invalid commission amount %s",
+      async (amount) => {
+        await expect(
+          service.chargeCommission({ ...commission, amount: new Prisma.Decimal(amount) }),
+        ).rejects.toMatchObject({ status: 400 });
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(["", "x".repeat(121)])("rejects invalid idempotency keys", async (idempotencyKey) => {
+      await expect(
+        service.chargeCommission({ ...commission, idempotencyKey }),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("locks the account and inserts only a trigger-managed debit", async () => {
+      const result = await service.chargeCommission(commission);
+      expect(result).toEqual({
+        debited: true,
+        ledgerEntryId: expect.any(String),
+        balanceAfter: new Prisma.Decimal("20"),
+      });
+      expect(tx.$queryRaw).toHaveBeenCalledWith(expect.anything(), commission.userId, 1n);
+      expect(tx.$queryRaw.mock.calls[0][0].join("?")).toMatch(/FOR UPDATE/);
+      const data = tx.ledgerEntries.create.mock.calls[0][0].data;
+      expect(data).toMatchObject({
+        accountId: account.id,
+        amount: commission.amount,
+        referenceId: commission.assignmentId,
+        createdBy: null,
+        idempotencyKey: commission.idempotencyKey,
+      });
+      expect(data.balanceAfter).toBeUndefined();
+      expect(tx.accounts.update).not.toHaveBeenCalled();
+      expect(tx.transactionDirections.findUniqueOrThrow).toHaveBeenCalledWith({
+        where: { code: "DEBIT" },
+        select: { id: true },
+      });
+      expect(tx.transactionTypes.findUniqueOrThrow).toHaveBeenCalledWith({
+        where: { code: "COMMISSION_DEBIT" },
+        select: { id: true },
+      });
+      expect(tx.referenceTypes.findUniqueOrThrow).toHaveBeenCalledWith({
+        where: { code: "ASSIGNMENT" },
+        select: { id: true },
+      });
+    });
+
+    it("rejects suspended accounts and insufficient funds without inserting", async () => {
+      tx.$queryRaw.mockResolvedValueOnce([
+        { id: account.id, statusId: 2, balance: new Prisma.Decimal("100") },
+      ]);
+      await expect(service.chargeCommission(commission)).rejects.toMatchObject({
+        code: "WALLET_ACCOUNT_INACTIVE",
+      });
+      tx.$queryRaw.mockResolvedValueOnce([
+        { id: account.id, statusId: 1, balance: new Prisma.Decimal("79.99") },
+      ]);
+      await expect(service.chargeCommission(commission)).rejects.toMatchObject({
+        code: "WALLET_INSUFFICIENT_BALANCE",
+      });
+      expect(tx.ledgerEntries.create).not.toHaveBeenCalled();
+    });
+
+    it("rejects a repeated key or assignment even if the remaining balance is insufficient", async () => {
+      tx.ledgerEntries.findFirst.mockResolvedValue({ id: "previous" });
+      tx.$queryRaw.mockResolvedValue([
+        { id: account.id, statusId: 1, balance: new Prisma.Decimal("20") },
+      ]);
+      await expect(service.chargeCommission(commission)).rejects.toMatchObject({
+        status: 409,
+        code: "WALLET_DUPLICATE_CHARGE",
+      });
+      expect(tx.ledgerEntries.findFirst).toHaveBeenCalledWith({
+        where: {
+          OR: [
+            { idempotencyKey: commission.idempotencyKey },
+            {
+              accountId: account.id,
+              typeId: 2,
+              referenceTypeId: 3,
+              referenceId: commission.assignmentId,
+            },
+          ],
+        },
+        select: { id: true },
+      });
+      expect(tx.ledgerEntries.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["P0001", 422, "WALLET_INSUFFICIENT_BALANCE"],
+      ["23514", 422, "WALLET_INSUFFICIENT_BALANCE"],
+      ["P2002", 409, "WALLET_DUPLICATE_CHARGE"],
+      ["40P01", 409, "WALLET_CONCURRENT_CONFLICT"],
+    ])("maps database error %s after the transaction", async (code, status, expectedCode) => {
+      prisma.$transaction.mockRejectedValueOnce({
+        meta: { driverAdapterError: { cause: { originalCode: code } } },
+      });
+      await expect(service.chargeCommission(commission)).rejects.toMatchObject({
+        status,
+        code: expectedCode,
+      });
+    });
+
+    it("uses the external transaction and translates its database errors", async () => {
+      tx.ledgerEntries.create.mockRejectedValueOnce({ code: "P2002" });
+      await expect(
+        service.chargeCommission(commission, tx as unknown as Prisma.TransactionClient),
+      ).rejects.toMatchObject({ status: 409, code: "WALLET_DUPLICATE_CHARGE" });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
   });
 });
