@@ -80,6 +80,19 @@ describe("PATCH /kyc/admin/documents/:id/review", () => {
     });
   });
 
+  it("accepts a 250-character reason and rejects a longer one", async () => {
+    service.review.mockResolvedValue({ id: "7", status: "REJECTED" });
+    await request(app.getHttpServer())
+      .patch("/api/v1/kyc/admin/documents/7/review")
+      .send({ status: "REJECTED", reason: "a".repeat(250) })
+      .expect(200);
+    await request(app.getHttpServer())
+      .patch("/api/v1/kyc/admin/documents/7/review")
+      .send({ status: "REJECTED", reason: "a".repeat(251) })
+      .expect(400);
+    expect(service.review).toHaveBeenCalledTimes(1);
+  });
+
   it("returns 409 for uniqueness conflicts", async () => {
     service.review.mockRejectedValue(new ApiException(...KYC_ERRORS.REVIEW_CONFLICT));
     const response = await request(app.getHttpServer())

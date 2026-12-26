@@ -27,7 +27,7 @@ async function seedCatalog(
 
 async function main(): Promise<void> {
   const connectionString = requiredEnv("DATABASE_URL");
-  const pepper = requiredEnv("DNI_HASH_PEPPER", 16);
+  const pepper = requiredEnv("DNI_HASH_PEPPER", 16).trim();
   const adminPassword = requiredEnv("SEED_ADMIN_PASSWORD", 12);
   const workerPassword = requiredEnv("SEED_WORKER_PASSWORD", 12);
   const [adminHash, workerHash] = await Promise.all([hash(adminPassword), hash(workerPassword)]);
@@ -206,7 +206,7 @@ async function main(): Promise<void> {
               publicCode: user.publicCode,
               passwordHash: user.passwordHash,
               statusId: activeUser.id,
-              preferred_languageCode: "es",
+              preferredLanguageCode: "es",
             },
             update: {},
           });
@@ -232,7 +232,7 @@ async function main(): Promise<void> {
 
           const { numberHash, numberLast4 } = hashDni(user.dni, pepper);
           const document = await tx.documents.findFirst({
-            where: { userId: user.id, is_uniqueValid: true },
+            where: { userId: user.id, isUniqueValid: true },
           });
           if (document && document.numberHash !== numberHash) {
             throw new Error(`Seed document mismatch for ${user.publicCode}; check DNI_HASH_PEPPER`);
@@ -246,26 +246,26 @@ async function main(): Promise<void> {
               numberHash: numberHash,
               numberLast4,
               verificationStatusId: approved.id,
-              is_uniqueValid: true,
+              isUniqueValid: true,
               verifiedAt: new Date("2020-01-01T00:00:00.000Z"),
             },
             update: {
               countryId: country.id,
-              document_typeId: dniType.id,
+              documentTypeId: dniType.id,
               numberLast4,
-              verification_statusId: approved.id,
-              is_uniqueValid: true,
+              verificationStatusId: approved.id,
+              isUniqueValid: true,
             },
           });
           await tx.workers.upsert({
             where: { userId: user.id },
             create: {
               userId: user.id,
-              base_cityId: city.id,
+              baseCityId: city.id,
               available: true,
               onboardingCompleted: true,
             },
-            update: { base_cityId: city.id, available: true, onboardingCompleted: true },
+            update: { baseCityId: city.id, available: true, onboardingCompleted: true },
           });
           await tx.$executeRaw`
             UPDATE marketplace.workers

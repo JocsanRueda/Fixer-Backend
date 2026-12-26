@@ -33,6 +33,9 @@ applyTo: "src/modules/wallet/**"
   ```ts
   SELECT id, user_id, currency_id, status_id, balance
   FROM wallet.accounts
-  WHERE user_id = ${userId}::uuid AND currency_id =${currencyId}::bigint
+  WHERE user_id = ${userId}::uuid AND currency_id = ${currencyId}::bigint
   FOR UPDATE
   ```
+- **Errores transaccionales:** nunca atrapes `P2002` dentro del callback de `$transaction` para continuar: PostgreSQL deja la transacción abortada. Deja que se revierta y maneja el conflicto fuera de `$transaction`; verifica la idempotencia en una nueva consulta o transacción. Para SQLSTATE envueltos por `@prisma/adapter-pg`, usa `hasPostgresErrorCode` de `src/core/prisma/postgres-error.ts`; no interpretes mensajes.
+- **RLS:** las 10 tablas de wallet tienen RLS habilitado sin políticas: `anon` y `authenticated` quedan denegados por defecto. Los roles `postgres` y `service_role` tienen `bypassrls`; no trates ese bypass como autorización de usuario ni expongas credenciales privilegiadas.
+- **Recargas:** los catálogos de proveedores y estados se siembran idempotentemente. Los proveedores nuevos se crean inactivos; el seed no modifica `active` en proveedores existentes. No habilites un proveedor sin su integración y validación de webhook.

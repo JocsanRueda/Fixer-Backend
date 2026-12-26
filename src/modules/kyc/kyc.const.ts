@@ -15,6 +15,11 @@ export const KYC_ERRORS = {
   ],
   INVALID_FILES: [HttpStatus.BAD_REQUEST, "KYC_INVALID_FILES", "Invalid document files."],
   REVIEW_NOT_FOUND: [HttpStatus.NOT_FOUND, "KYC_REVIEW_DOCUMENT_NOT_FOUND", "Document not found."],
+  BAN_REASON_REQUIRED: [
+    HttpStatus.BAD_REQUEST,
+    "KYC_BAN_REASON_REQUIRED",
+    "Ban reason is required.",
+  ],
   INVALID_TRANSITION: [
     HttpStatus.CONFLICT,
     "KYC_INVALID_TRANSITION",

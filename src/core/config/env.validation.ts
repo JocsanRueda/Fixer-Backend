@@ -7,18 +7,28 @@ const envSchema = z
     DATABASE_URL: z
       .string()
       .url()
-      .refine((value) => new URL(value).port === "5432", {
-        message: "DATABASE_URL must explicitly use port 5432; port 6543 is not supported.",
-      }),
+      .refine(
+        (value) => {
+          try {
+            const url = new URL(value);
+            return ["postgresql:", "postgres:"].includes(url.protocol) && url.port === "5432";
+          } catch {
+            return false;
+          }
+        },
+        {
+          message: "DATABASE_URL must use postgresql: or postgres: and explicitly use port 5432.",
+        },
+      ),
     REDIS_URL: z
       .string()
       .url()
       .refine((value) => value.startsWith("rediss://") || value.startsWith("redis://"), {
         message: "REDIS_URL must start with rediss:// or redis://.",
       }),
-    JWT_SECRET: z.string().min(32),
+    JWT_SECRET: z.string().trim().min(32),
     JWT_EXPIRES_IN: z.string().default("15m"),
-    DNI_HASH_PEPPER: z.string().min(16),
+    DNI_HASH_PEPPER: z.string().trim().min(16),
     STORAGE_ENDPOINT: z
       .string()
       .url()
@@ -35,6 +45,22 @@ const envSchema = z
     STORAGE_DOWNLOAD_TTL_SECONDS: z.coerce.number().int().min(1).max(120),
   })
   .superRefine((config, context) => {
+    if (config.NODE_ENV === "production") {
+      if (config.AWS_EMULATOR_ENABLED === "true") {
+        context.addIssue({
+          code: "custom",
+          path: ["AWS_EMULATOR_ENABLED"],
+          message: "AWS emulator must be disabled in production",
+        });
+      }
+      if (!config.STORAGE_ENDPOINT.toLowerCase().startsWith("https://")) {
+        context.addIssue({
+          code: "custom",
+          path: ["STORAGE_ENDPOINT"],
+          message: "STORAGE_ENDPOINT must use HTTPS in production",
+        });
+      }
+    }
     if (!config.STORAGE_PROVIDER_CODE && config.AWS_EMULATOR_ENABLED !== "true") {
       context.addIssue({
         code: "custom",
@@ -47,6 +73,8 @@ const envSchema = z
     ...config,
     STORAGE_PROVIDER_CODE: config.STORAGE_PROVIDER_CODE ?? "S3",
   }));
+
+export type Env = z.infer<typeof envSchema>;
 
 export function validateEnv(config: Record<string, unknown>) {
   return envSchema.parse(config);

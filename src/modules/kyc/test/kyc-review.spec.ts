@@ -127,6 +127,14 @@ describe("KYC review", () => {
     );
   });
 
+  it("rejects a missing ban reason before starting a transaction", async () => {
+    await expect(repository.review("7", "admin", "BANNED", " ", vi.fn())).rejects.toMatchObject({
+      code: "KYC_BAN_REASON_REQUIRED",
+      status: 400,
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it("propagates revocation failures from the transaction", async () => {
     auth.revokeAllRefreshTokens.mockRejectedValue(new Error("Redis unavailable"));
     await expect(

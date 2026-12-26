@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
 import { createHmac } from "node:crypto";
@@ -213,12 +214,17 @@ describe("KYC document repository", () => {
   });
 
   it("sanitizes unexpected database failures", async () => {
+    const log = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
     tx.countries.findUniqueOrThrow.mockRejectedValue(
       new Error(`failure ${DNI} ${input.numberHash}`),
     );
     const error = await repository.create(input).catch((err: unknown) => err);
     expect(String(error)).not.toContain(DNI);
     expect(String(error)).not.toContain(input.numberHash);
+    expect(log).toHaveBeenCalledOnce();
+    expect(JSON.stringify(log.mock.calls)).not.toContain(DNI);
+    expect(JSON.stringify(log.mock.calls)).not.toContain(input.numberHash);
+    log.mockRestore();
   });
 
   it("fails safely when the storage provider catalog is missing", async () => {

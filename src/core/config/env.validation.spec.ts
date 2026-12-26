@@ -36,6 +36,41 @@ describe("validateEnv", () => {
     ).toThrow(/port 5432/);
   });
 
+  it("accepts PostgreSQL schemes only and reports malformed URLs as validation errors", () => {
+    expect(
+      validateEnv({ ...validEnv, DATABASE_URL: "postgres://user:pass@localhost:5432/db" }),
+    ).toHaveProperty("DATABASE_URL");
+    for (const DATABASE_URL of ["https://localhost:5432/db", "invalid"]) {
+      expect(() => validateEnv({ ...validEnv, DATABASE_URL })).toThrow("DATABASE_URL");
+    }
+  });
+
+  it("trims secrets before enforcing their minimum length", () => {
+    const config = validateEnv({
+      ...validEnv,
+      JWT_SECRET: `  ${"a".repeat(32)}  `,
+      DNI_HASH_PEPPER: `  ${"b".repeat(16)}  `,
+    });
+    expect(config.JWT_SECRET).toBe("a".repeat(32));
+    expect(config.DNI_HASH_PEPPER).toBe("b".repeat(16));
+    expect(() => validateEnv({ ...validEnv, JWT_SECRET: ` ${"a".repeat(31)} ` })).toThrow();
+    expect(() => validateEnv({ ...validEnv, DNI_HASH_PEPPER: ` ${"b".repeat(15)} ` })).toThrow();
+  });
+
+  it("requires HTTPS and disables the emulator in production without requiring webhook HMAC", () => {
+    expect(validateEnv({ ...validEnv, NODE_ENV: "production" }).NODE_ENV).toBe("production");
+    expect(() =>
+      validateEnv({ ...validEnv, NODE_ENV: "production", AWS_EMULATOR_ENABLED: "true" }),
+    ).toThrow("AWS_EMULATOR_ENABLED");
+    expect(() =>
+      validateEnv({ ...validEnv, NODE_ENV: "production", STORAGE_ENDPOINT: "http://localhost" }),
+    ).toThrow("STORAGE_ENDPOINT");
+    expect(
+      validateEnv({ ...validEnv, NODE_ENV: "development", STORAGE_ENDPOINT: "http://localhost" })
+        .STORAGE_ENDPOINT,
+    ).toBe("http://localhost");
+  });
+
   it("rejects invalid Redis schemes and undersized secrets", () => {
     expect(() => validateEnv({ ...validEnv, REDIS_URL: "http://localhost:6379" })).toThrow();
     expect(() => validateEnv({ ...validEnv, JWT_SECRET: "too-short" })).toThrow();

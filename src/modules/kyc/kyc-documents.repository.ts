@@ -1,5 +1,6 @@
-import { Injectable, InternalServerErrorException } from "@nestjs/common";
+import { Injectable, InternalServerErrorException, Logger } from "@nestjs/common";
 import { PrismaService } from "../../core/prisma/prisma.service.js";
+import { hasPostgresErrorCode } from "../../core/prisma/postgres-error.js";
 import { ApiException } from "../../core/http/api-exception.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import type { KycFileKind, StorageProviderCode } from "../../storage/kyc-storage.constants.js";
@@ -26,31 +27,10 @@ type NewDocument = {
   files: VerifiedKycFile[];
 };
 
-function isBlockedTriggerError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  if ("code" in error && error.code === "P0001") return true;
-  if (!("meta" in error) || typeof error.meta !== "object" || error.meta === null) return false;
-  const meta = error.meta;
-  if ("code" in meta && meta.code === "P0001") return true;
-  if (
-    !("driverAdapterError" in meta) ||
-    typeof meta.driverAdapterError !== "object" ||
-    meta.driverAdapterError === null ||
-    !("cause" in meta.driverAdapterError)
-  ) {
-    return false;
-  }
-  const cause = meta.driverAdapterError.cause;
-  return (
-    typeof cause === "object" &&
-    cause !== null &&
-    "originalCode" in cause &&
-    cause.originalCode === "P0001"
-  );
-}
-
 @Injectable()
 export class KycDocumentsRepository {
+  private readonly logger = new Logger(KycDocumentsRepository.name);
+
   constructor(private readonly prisma: PrismaService) {}
 
   async isVerified(userId: string): Promise<boolean> {
@@ -78,6 +58,9 @@ export class KycDocumentsRepository {
     reason: string | undefined,
     revokeSessions: (userId: string) => Promise<void>,
   ) {
+    if (status === "BANNED" && !reason?.trim()) {
+      throw new ApiException(...KYC_ERRORS.BAN_REASON_REQUIRED);
+    }
     const documentId = BigInt(id);
     try {
       return await this.prisma.$transaction(
@@ -122,7 +105,7 @@ export class KycDocumentsRepository {
           if (updated.count !== 1) throw new ApiException(...KYC_ERRORS.INVALID_TRANSITION);
 
           if (status === "BANNED") {
-            if (!reason?.trim()) throw new Error("Ban reason is required");
+            if (!reason) throw new ApiException(...KYC_ERRORS.BAN_REASON_REQUIRED);
             if (!blocked) {
               await tx.blockedDocuments.create({
                 data: {
@@ -241,7 +224,7 @@ export class KycDocumentsRepository {
                 select: { id: true, createdAt: true },
               });
             } catch (error) {
-              if (isBlockedTriggerError(error)) {
+              if (hasPostgresErrorCode(error, "P0001")) {
                 throw new ApiException(...KYC_ERRORS.DOCUMENT_BLOCKED);
               }
               throw error;
@@ -282,6 +265,7 @@ export class KycDocumentsRepository {
         ) {
           continue;
         }
+        this.logger.error("Document submission failed due to an unexpected database error");
         throw new InternalServerErrorException("Document submission failed");
       }
     }
