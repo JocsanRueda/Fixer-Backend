@@ -33,6 +33,8 @@ const envSchema = z
       .string()
       .regex(/^(?!0+(?:\.0{1,2})?$)\d{1,12}(?:\.\d{1,2})?$/)
       .default(DEFAULT_WALLET_TOPUP_MAX_AMOUNT),
+    WALLET_WEBHOOK_HMAC_SECRET: z.string().trim().min(32).optional(),
+    WALLET_WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().min(1).max(3600).default(300),
     DNI_HASH_PEPPER: z.string().trim().min(16),
     STORAGE_ENDPOINT: z
       .string()

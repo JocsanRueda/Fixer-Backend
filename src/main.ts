@@ -6,6 +6,7 @@ import { ApiExceptionFilter } from "./core/http/api-exception.filter.js";
 import { requestIdMiddleware } from "./core/http/request-id.middleware.js";
 import { validationException } from "./core/http/validation-error.js";
 import { ConfigService } from "@nestjs/config";
+import { paymentWebhookRawBody } from "./modules/wallet/payment-webhook-raw-body.middleware.js";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -17,6 +18,7 @@ async function bootstrap() {
     exclude: ["health", "health/live", "health/ready", "api/docs"],
   });
   app.use(requestIdMiddleware);
+  app.use("/api/v1/wallet/webhooks/payment", paymentWebhookRawBody);
   app.useGlobalFilters(new ApiExceptionFilter());
   app.useGlobalPipes(
     new ValidationPipe({

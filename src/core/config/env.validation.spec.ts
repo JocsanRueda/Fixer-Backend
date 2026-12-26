@@ -39,6 +39,25 @@ describe("validateEnv", () => {
     }
   });
 
+  it("validates sandbox webhook secret and timestamp tolerance", () => {
+    expect(validateEnv(validEnv).WALLET_WEBHOOK_TOLERANCE_SECONDS).toBe(300);
+    expect(
+      validateEnv({
+        ...validEnv,
+        WALLET_WEBHOOK_HMAC_SECRET: "a".repeat(32),
+        WALLET_WEBHOOK_TOLERANCE_SECONDS: "60",
+      }).WALLET_WEBHOOK_TOLERANCE_SECONDS,
+    ).toBe(60);
+    for (const WALLET_WEBHOOK_TOLERANCE_SECONDS of ["0", "3601", "1.5", "invalid"]) {
+      expect(() => validateEnv({ ...validEnv, WALLET_WEBHOOK_TOLERANCE_SECONDS })).toThrow(
+        "WALLET_WEBHOOK_TOLERANCE_SECONDS",
+      );
+    }
+    expect(() => validateEnv({ ...validEnv, WALLET_WEBHOOK_HMAC_SECRET: " ".repeat(32) })).toThrow(
+      "WALLET_WEBHOOK_HMAC_SECRET",
+    );
+  });
+
   it("rejects database URLs that do not use port 5432", () => {
     expect(() =>
       validateEnv({

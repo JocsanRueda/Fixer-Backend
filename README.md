@@ -68,6 +68,49 @@ with a unique `idempotencyKey`. Amounts are decimal strings.
 fractional digits. The database ledger trigger and audit-log constraints must
 be installed before using wallet operations.
 
+### Payment topups
+
+`POST /api/v1/wallet/topup-requests` requires JWT, verified KYC, an active wallet
+in the requested currency, and an active, implemented provider. It accepts
+`amount` (decimal string), `currencyIso`, `providerCode`, and an
+`idempotencyKey` of at most 120 characters. The maximum is `10000.00` per
+request in each currency. A repeated key returns `409`. The response contains
+the pending request, not a payment URL: creating a checkout session with a
+real gateway is not implemented.
+
+`POST /api/v1/wallet/webhooks/payment/:providerCode` is unauthenticated by JWT
+and requires a valid provider signature. Matching duplicate events return
+`200`; discrepancies are audited and rejected without a credit. The ledger
+trigger applies the balance, and failure codes are stored in the audit log.
+The three real provider adapters are intentionally nonfunctional. Do not
+activate COMPRACLICK_BAC, PIXELPAY, or TENGO until their official signing
+algorithm, signed bytes, header names, timestamp/replay rules, event schemas,
+status mapping, currency/amount formats, and credentials have been verified
+and implemented.
+
+The `SANDBOX_HMAC` adapter is available only when `NODE_ENV` is `development`
+or `test`; it is never seeded by the production seed. It requires a separately
+created, active test provider and a high-entropy `WALLET_WEBHOOK_HMAC_SECRET`
+of at least 32 characters. Until this secret is configured, intention creation
+raises a `503` internally, which the current global exception filter returns
+as `500`. `WALLET_WEBHOOK_TOLERANCE_SECONDS` defaults to 300 and must be
+between 1 and 3600. Send `x-wallet-timestamp` as a ten-digit Unix timestamp
+and `x-wallet-signature` as lowercase hexadecimal HMAC-SHA256 over the UTF-8
+timestamp, a literal `.`, and the exact raw request body bytes. The JSON body
+contains `topupRequestId`, `externalRef` (1–120 characters), `amount` as a
+decimal string, `currencyIso`, `normalizedStatus` (`PAID`, `FAILED`, `EXPIRED`,
+or `CANCELLED`), and optionally `failureCode` (uppercase code). Do not use
+this sandbox protocol or secret for real gateways. Never log webhook headers,
+signatures, secrets, or full payloads.
+
+The opt-in topup integration test requires `WALLET_TOPUP_TEST_DATABASE_URL`
+and `WALLET_TOPUP_INTEGRATION_APPROVED=shared-development`. It creates an
+identified, disabled test user and permanent financial/audit records; only use
+a development database whose owner has explicitly approved those writes. It
+expects the normal wallet catalogs and an active `SANDBOX_HMAC` test provider;
+it does not seed or delete them. The KYC/JWT guards are mocked in this
+integration test. Without both variables the suite is skipped.
+
 Internally, `WalletService` can calculate a commission, check available balance,
 and charge an assignment through the ledger. A balance check does not reserve
 funds; the charge locks and checks the account again. Marketplace owns the

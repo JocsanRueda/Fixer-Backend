@@ -196,7 +196,15 @@ describe("KYC review", () => {
 describe("KycVerifiedGuard", () => {
   const prisma = { documents: { findFirst: vi.fn() }, blockedDocuments: { findUnique: vi.fn() } };
   const repository = new KycDocumentsRepository(prisma as unknown as PrismaService);
-  const guard = new KycVerifiedGuard(repository);
+  const service = new KycDocumentsService(
+    {} as never,
+    {} as never,
+    repository,
+    {} as never,
+    {} as never,
+  );
+  const guard = new KycVerifiedGuard(service);
+
   const context = {
     switchToHttp: () => ({ getRequest: () => ({ user: { id: "worker" } }) }),
   } as unknown as ExecutionContext;
