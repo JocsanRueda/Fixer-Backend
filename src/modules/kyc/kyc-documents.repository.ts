@@ -33,6 +33,25 @@ export class KycDocumentsRepository {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  async findPending(limit: number, cursor?: string) {
+    return this.prisma.documents.findMany({
+      where: {
+        verificationStatuses: { code: "PENDING" },
+        ...(cursor === undefined ? {} : { id: { gt: BigInt(cursor) } }),
+      },
+      orderBy: { id: "asc" },
+      take: limit + 1,
+      select: {
+        id: true,
+        createdAt: true,
+        documentFiles: {
+          orderBy: { id: "asc" },
+          select: { id: true, fileKind: true },
+        },
+      },
+    });
+  }
+
   async isVerified(userId: string): Promise<boolean> {
     const document = await this.prisma.documents.findFirst({
       where: {

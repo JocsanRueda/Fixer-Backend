@@ -13,10 +13,10 @@ export class ReviewDocumentParamsDto {
         typeof value === "string" &&
         /^[1-9]\d{0,18}$/.test(value) &&
         (value.length < 19 || value <= "9223372036854775807"),
-      defaultMessage: () => "id must be a valid document ID",
+      defaultMessage: () => "documentId must be a valid document ID",
     },
   })
-  id!: string;
+  documentId!: string;
 }
 
 export class ReviewDocumentDto {

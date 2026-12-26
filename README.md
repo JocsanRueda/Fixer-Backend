@@ -132,14 +132,35 @@ Other writers must use compatible serializable transactions and check the same
 active documents and block records. The database's partial unique indexes alone
 do not prevent simultaneous `PENDING` submissions.
 
-Administrators can request `POST /api/v1/admin/kyc/documents/:id/view-urls`, where `id`
-is the ID in `kyc.document_files`, not the document ID. The response is a
-temporary GET URL. Never log or cache signed URLs. A presigned PUT can be
-reused until expiration, so verification is not a permanent guarantee that an
-object cannot subsequently be overwritten.
+Administrators can list pending submissions with
+`GET /api/v1/admin/kyc/documents?status=PENDING&limit=20`. The status filter is
+optional and only `PENDING` is supported. The default limit is 20 and the maximum
+is 50. Pass the previous response's `nextCursor` as `cursor` to fetch the next
+page; `null` means there are no more results.
 
-Administrators review a document with `PATCH /api/v1/kyc/admin/documents/:id/review`,
-using its `kyc.documents` ID and `{ "status": "APPROVED" | "REJECTED" | "BANNED",
+```json
+{
+  "items": [
+    {
+      "id": "42",
+      "status": "PENDING",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "files": [{ "id": "101", "kind": "FRONT" }]
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+The document `id` is different from each `files[].id`. Administrators request
+`POST /api/v1/admin/kyc/documents/:fileId/view-urls` using a **file** ID; the
+response is a temporary GET URL. Never log or cache signed URLs. A presigned PUT
+can be reused until expiration, so verification is not a permanent guarantee
+that an object cannot subsequently be overwritten.
+
+Administrators review a document with
+`PATCH /api/v1/kyc/admin/documents/:documentId/review`, using its **document**
+ID and `{ "status": "APPROVED" | "REJECTED" | "BANNED",
 "reason": "..." }`. A nonblank reason (up to 250 characters) is required for
 rejection and bans. Pending documents may be approved, rejected or banned;
 approved documents may only be banned. Rejected and banned records are terminal.
