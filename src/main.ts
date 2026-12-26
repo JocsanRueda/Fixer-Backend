@@ -1,14 +1,16 @@
 import { ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
+import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import { AppModule, ObserveInstrument } from "./app.module.js";
-import { SwaggerModule, DocumentBuilder } from "@nestjs/swagger";
 import { ApiExceptionFilter } from "./core/http/api-exception.filter.js";
 import { requestIdMiddleware } from "./core/http/request-id.middleware.js";
 import { validationException } from "./core/http/validation-error.js";
+import { ConfigService } from "@nestjs/config";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     instrument: ObserveInstrument,
+    rawBody: true,
   });
   app.enableShutdownHooks();
   app.setGlobalPrefix("api/v1", {
@@ -26,13 +28,20 @@ async function bootstrap() {
   );
   const config = new DocumentBuilder()
     .setTitle("Fixer API")
-    .setDescription("The API description")
+    .setDescription("Fixer API documentation")
     .setVersion("1.0")
     .addBearerAuth()
     .build();
   const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup("api/docs", app, document);
 
-  await app.listen(process.env.PORT ?? 3000);
+  const configService = app.get(ConfigService);
+  const nodeEnv = configService.getOrThrow<string>("NODE_ENV");
+  const port = configService.getOrThrow<number>("PORT");
+
+  if (nodeEnv !== "production") {
+    SwaggerModule.setup("api/docs", app, document);
+  }
+
+  await app.listen(port, "0.0.0.0");
 }
 await bootstrap();

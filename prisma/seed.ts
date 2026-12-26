@@ -312,6 +312,78 @@ async function main(): Promise<void> {
       },
       { timeout: 120_000 },
     );
+
+    const topupProviderTypes = [
+      { id: 1, code: "PAYMENT_GATEWAY", name: "Pasarela de Pago" },
+      { id: 2, code: "DIGITAL_WALLET", name: "Billetera Digital" },
+      { id: 3, code: "BANK_TRANSFER", name: "Transferencia Bancaria" },
+      { id: 4, code: "CASH_AGENT", name: "Agente o Efectivo" },
+    ] as const;
+
+    const topupStatuses = [
+      { id: 1, code: "PENDING", name: "Pendiente" },
+      { id: 2, code: "COMPLETED", name: "Completada" },
+      { id: 3, code: "FAILED", name: "Fallida" },
+      { id: 4, code: "EXPIRED", name: "Expirada" },
+      { id: 5, code: "CANCELLED", name: "Cancelada" },
+    ] as const;
+
+    const topupProviders = [
+      {
+        code: "COMPRACLICK_BAC",
+        name: "CompraClick BAC",
+        typeCode: "PAYMENT_GATEWAY",
+        active: false,
+      },
+      {
+        code: "PIXELPAY",
+        name: "PixelPay",
+        typeCode: "PAYMENT_GATEWAY",
+        active: false,
+      },
+      {
+        code: "TENGO",
+        name: "Tengo",
+        typeCode: "DIGITAL_WALLET",
+        active: false,
+      },
+    ] as const;
+
+    const providerTypeIdByCode = new Map<string, number>();
+    for (const pt of topupProviderTypes) {
+      const row = await prisma.topupProviderTypes.upsert({
+        where: { code: pt.code },
+        update: { name: pt.name },
+        create: { id: pt.id, code: pt.code, name: pt.name },
+      });
+      providerTypeIdByCode.set(row.code, row.id);
+    }
+
+    for (const status of topupStatuses) {
+      await prisma.topupStatuses.upsert({
+        where: { code: status.code },
+        update: { name: status.name },
+        create: { id: status.id, code: status.code, name: status.name },
+      });
+    }
+
+    for (const provider of topupProviders) {
+      const providerTypeId = providerTypeIdByCode.get(provider.typeCode);
+      if (providerTypeId === undefined) {
+        throw new Error(`Missing topup_provider_types code: ${provider.typeCode}`);
+      }
+      await prisma.topupProviders.upsert({
+        where: { code: provider.code },
+        update: { name: provider.name, providerTypeId },
+        create: {
+          code: provider.code,
+          name: provider.name,
+          providerTypeId,
+          active: provider.active,
+        },
+      });
+    }
+
     console.log("Seed completed");
   } finally {
     try {
