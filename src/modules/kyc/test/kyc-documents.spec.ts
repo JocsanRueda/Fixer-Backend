@@ -34,7 +34,7 @@ const files = [
 
 describe("KYC document submission", () => {
   const storage = { verifyUploadedObject: vi.fn() };
-  const repository = { create: vi.fn() };
+  const repository = { create: vi.fn(), findPending: vi.fn() };
   let service: KycDocumentsService;
 
   beforeEach(async () => {
@@ -86,6 +86,26 @@ describe("KYC document submission", () => {
     await expect(service.create(USER, { dni: DNI, objectKeys: KEYS })).rejects.toThrow();
     expect(repository.create).not.toHaveBeenCalled();
   });
+
+  it("returns separate document and file IDs with a cursor for the next page", async () => {
+    const createdAt = new Date("2026-01-01T00:00:00Z");
+    repository.findPending.mockResolvedValue([
+      { id: 17n, createdAt, documentFiles: [{ id: 25n, fileKind: "FRONT" }] },
+      { id: 18n, createdAt, documentFiles: [{ id: 26n, fileKind: "BACK" }] },
+    ]);
+
+    await expect(service.listPending({ limit: 1, cursor: "16" })).resolves.toEqual({
+      items: [{ id: "17", status: "PENDING", createdAt, files: [{ id: "25", kind: "FRONT" }] }],
+      nextCursor: "17",
+    });
+    expect(repository.findPending).toHaveBeenCalledWith(1, "16");
+  });
+
+  it("returns no cursor when the last page is reached", async () => {
+    repository.findPending.mockResolvedValue([]);
+    await expect(service.listPending({})).resolves.toEqual({ items: [], nextCursor: null });
+    expect(repository.findPending).toHaveBeenCalledWith(20, undefined);
+  });
 });
 
 describe("KYC document repository", () => {
@@ -98,7 +118,7 @@ describe("KYC document repository", () => {
     storageProviders: { findMany: vi.fn() },
     documentFiles: { createMany: vi.fn() },
   };
-  const prisma = { $transaction: vi.fn() };
+  const prisma = { $transaction: vi.fn(), documents: { findMany: vi.fn() } };
   let repository: KycDocumentsRepository;
   const input = {
     userId: USER,
@@ -125,6 +145,24 @@ describe("KYC document repository", () => {
       providers: [KycDocumentsRepository, { provide: PrismaService, useValue: prisma }],
     }).compile();
     repository = module.get(KycDocumentsRepository);
+  });
+
+  it("lists only pending documents after the cursor without selecting sensitive data", async () => {
+    prisma.documents.findMany.mockResolvedValue([]);
+    await repository.findPending(10, "17");
+    expect(prisma.documents.findMany).toHaveBeenCalledWith({
+      where: { verificationStatuses: { code: "PENDING" }, id: { gt: 17n } },
+      orderBy: { id: "asc" },
+      take: 11,
+      select: {
+        id: true,
+        createdAt: true,
+        documentFiles: {
+          orderBy: { id: "asc" },
+          select: { id: true, fileKind: true },
+        },
+      },
+    });
   });
 
   it("creates a pending document after rejection with NULL raw number and non-unique state", async () => {

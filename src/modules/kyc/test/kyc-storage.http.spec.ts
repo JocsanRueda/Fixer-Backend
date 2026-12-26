@@ -1,5 +1,6 @@
 import { INestApplication, ValidationPipe } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
+import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { JwtAuthGuard } from "../../iam/auth/jwt-auth.guard.js";
@@ -12,6 +13,7 @@ import { AdminKycStorageController } from "../admin-kyc-storage.controller.js";
 import { KycStorageController } from "../kyc-storage.controller.js";
 import { KycStorageService } from "../kyc-storage.service.js";
 import { KycStorageRepository } from "../kyc-storage.repository.js";
+import { KycDocumentsService } from "../kyc-documents.service.js";
 
 const USER = "c3299a7f-d335-4f34-9631-000000000001";
 
@@ -36,6 +38,7 @@ describe("KYC storage endpoints", () => {
       storageProviders: { code: "S3" },
     }),
   };
+  const documents = { listPending: vi.fn() };
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -45,6 +48,7 @@ describe("KYC storage endpoints", () => {
         RolesGuard,
         { provide: KycStorageRepository, useValue: repository },
         { provide: StorageService, useValue: storage },
+        { provide: KycDocumentsService, useValue: documents },
       ],
     })
       .overrideGuard(JwtAuthGuard)
@@ -109,6 +113,62 @@ describe("KYC storage endpoints", () => {
       .expect(403);
     expect(response.body).toMatchObject({ code: "AUTH_FORBIDDEN" });
     expect(repository.findFile).not.toHaveBeenCalled();
+  });
+
+  it("only lets administrators list pending documents", async () => {
+    role = "CLIENT";
+    await request(app.getHttpServer()).get("/api/v1/admin/kyc/documents").expect(403);
+    expect(documents.listPending).not.toHaveBeenCalled();
+
+    role = "ADMIN";
+    const page = {
+      items: [
+        {
+          id: "17",
+          status: "PENDING",
+          createdAt: "2026-01-01T00:00:00.000Z",
+          files: [{ id: "25", kind: "FRONT" }],
+        },
+      ],
+      nextCursor: null,
+    };
+    documents.listPending.mockResolvedValue(page);
+    await request(app.getHttpServer())
+      .get("/api/v1/admin/kyc/documents")
+      .query({ status: "PENDING", limit: 10, cursor: "16" })
+      .expect("Cache-Control", "no-store")
+      .expect(200, page);
+    expect(documents.listPending).toHaveBeenCalledWith({
+      status: "PENDING",
+      limit: 10,
+      cursor: "16",
+    });
+  });
+
+  it("rejects invalid pagination and status filters", async () => {
+    role = "ADMIN";
+    documents.listPending.mockClear();
+    for (const query of [
+      { limit: 0 },
+      { limit: 51 },
+      { cursor: "9223372036854775808" },
+      { cursor: "0" },
+      { status: "APPROVED" },
+    ]) {
+      await request(app.getHttpServer())
+        .get("/api/v1/admin/kyc/documents")
+        .query(query)
+        .expect(400);
+    }
+    expect(documents.listPending).not.toHaveBeenCalled();
+  });
+
+  it("documents the viewing route parameter as a file ID", () => {
+    const swagger = SwaggerModule.createDocument(app, new DocumentBuilder().build());
+    const operation = swagger.paths["/api/v1/admin/kyc/documents/{fileId}/view-urls"]?.post;
+    expect(operation?.parameters).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: "fileId", in: "path" })]),
+    );
   });
 
   it("lets administrators obtain one signed URL by file id", async () => {

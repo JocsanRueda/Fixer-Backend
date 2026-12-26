@@ -30,7 +30,7 @@ export class CreateDocumentDto {
 }
 
 export class CreateDocumentResponseDto {
-  @ApiProperty({ type: String, description: "Document ID" })
+  @ApiProperty({ type: String, description: "Document ID for review, not a file ID" })
   id!: string;
 
   @ApiProperty({ enum: ["PENDING"] })

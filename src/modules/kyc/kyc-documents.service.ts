@@ -8,6 +8,7 @@ import { KYC_ERRORS } from "./kyc.const.js";
 import { AuthService } from "../iam/auth/auth.service.js";
 import { ReviewDocumentDto } from "./dto/review-document.dto.js";
 import { WalletService } from "../wallet/wallet.service.js";
+import { ListDocumentsQueryDto } from "./dto/list-documents.dto.js";
 
 @Injectable()
 export class KycDocumentsService {
@@ -18,6 +19,25 @@ export class KycDocumentsService {
     private readonly auth: AuthService,
     private readonly wallet: WalletService,
   ) {}
+
+  async listPending(query: ListDocumentsQueryDto) {
+    const limit = query.limit ?? 20;
+    const documents = await this.repository.findPending(limit, query.cursor);
+    const page = documents.slice(0, limit);
+    const last = page.at(-1);
+    return {
+      items: page.map((document) => ({
+        id: document.id.toString(),
+        status: "PENDING" as const,
+        createdAt: document.createdAt,
+        files: document.documentFiles.map((file) => ({
+          id: file.id.toString(),
+          kind: file.fileKind,
+        })),
+      })),
+      nextCursor: documents.length > limit && last ? last.id.toString() : null,
+    };
+  }
 
   async review(id: string, adminUserId: string, dto: ReviewDocumentDto) {
     return this.repository.review(
