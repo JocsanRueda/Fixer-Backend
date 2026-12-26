@@ -1,0 +1,346 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConfigService } from "@nestjs/config";
+import { PrismaService } from "../../../core/prisma/prisma.service.js";
+import { Prisma } from "../../../generated/prisma/client.js";
+import type { accounts } from "../../../generated/prisma/client.js";
+import { WalletService } from "../wallet.service.js";
+import { WalletRepository } from "../wallet.repository.js";
+
+describe("WalletService", () => {
+  const account = {
+    id: "00000000-0000-4000-8000-000000000001",
+    balance: new Prisma.Decimal("0"),
+    currencies: { iso: "HNL" },
+    accountStatuses: { code: "ACTIVE" },
+    updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+  };
+  const tx = {
+    currencies: { findUnique: vi.fn(), findUniqueOrThrow: vi.fn() },
+    accountStatuses: { findUniqueOrThrow: vi.fn() },
+    accounts: {
+      createMany: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
+      findFirst: vi.fn(),
+      update: vi.fn(),
+    },
+    transactionDirections: { findUniqueOrThrow: vi.fn() },
+    transactionTypes: { findUniqueOrThrow: vi.fn() },
+    referenceTypes: { findUniqueOrThrow: vi.fn() },
+    ledgerEntries: { create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn() },
+    auditLogs: { create: vi.fn() },
+    $queryRaw: vi.fn(),
+  };
+  const prisma = { ...tx, $transaction: vi.fn() };
+  const config = { get: vi.fn() };
+  const repository = new WalletRepository(prisma as unknown as PrismaService);
+  const service = new WalletService(repository, config as unknown as ConfigService);
+  const dto = {
+    userId: "00000000-0000-4000-8000-000000000002",
+    amount: "12.5",
+    idempotencyKey: "key",
+    reason: "pilot",
+  };
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    config.get.mockReturnValue("10000.00");
+    prisma.$transaction.mockImplementation((fn: (value: typeof tx) => unknown) => fn(tx));
+    tx.currencies.findUniqueOrThrow.mockResolvedValue({ id: 1n });
+    tx.currencies.findUnique.mockResolvedValue({ id: 1n, iso: "HNL" });
+    tx.accountStatuses.findUniqueOrThrow.mockResolvedValue({ id: 1 });
+    tx.accounts.findUniqueOrThrow.mockResolvedValue(account);
+    tx.accounts.findFirst.mockResolvedValue(account);
+    const lockedAccount = {
+      id: account.id,
+      statusId: 1,
+      balance: new Prisma.Decimal("0"),
+    } satisfies Pick<accounts, "id" | "statusId" | "balance">;
+    tx.$queryRaw.mockResolvedValue([lockedAccount]);
+    tx.transactionDirections.findUniqueOrThrow.mockResolvedValue({ id: 1 });
+    tx.transactionTypes.findUniqueOrThrow.mockResolvedValue({ id: 2 });
+    tx.referenceTypes.findUniqueOrThrow.mockResolvedValue({ id: 3 });
+    tx.ledgerEntries.create.mockImplementation(({ data }: { data: { id: string } }) =>
+      Promise.resolve({
+        id: data.id,
+        balanceAfter: new Prisma.Decimal("12.50"),
+        createdAt: new Date(),
+      }),
+    );
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("ensures an account idempotently within the supplied transaction", async () => {
+    await service.ensureAccountForUser(
+      dto.userId,
+      "HNL",
+      tx as unknown as Prisma.TransactionClient,
+    );
+    await service.ensureAccountForUser(
+      dto.userId,
+      "HNL",
+      tx as unknown as Prisma.TransactionClient,
+    );
+    expect(tx.accounts.createMany).toHaveBeenCalledTimes(2);
+    expect(tx.accounts.createMany).toHaveBeenCalledWith({
+      data: [{ id: expect.any(String), userId: dto.userId, currencyId: 1n, statusId: 1 }],
+      skipDuplicates: true,
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("creates an account within its own transaction when none is supplied", async () => {
+    await service.ensureAccountForUser(dto.userId);
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    expect(tx.accounts.createMany).toHaveBeenCalledWith(
+      expect.objectContaining({ skipDuplicates: true }),
+    );
+    expect(tx.accounts.findUniqueOrThrow).toHaveBeenCalledWith({
+      where: { userId_currencyId: { userId: dto.userId, currencyId: 1n } },
+    });
+  });
+
+  it("returns decimal strings without database identifiers", async () => {
+    await expect(service.getMe(dto.userId)).resolves.toEqual({
+      id: account.id,
+      currencyIso: "HNL",
+      statusCode: "ACTIVE",
+      balance: "0.00",
+      updatedAt: account.updatedAt,
+    });
+    tx.accounts.findFirst.mockResolvedValue(null);
+    await expect(service.getMe(dto.userId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("rejects malformed cursors", async () => {
+    await expect(service.getLedger(dto.userId, { cursor: "not-valid" })).rejects.toMatchObject({
+      status: 400,
+    });
+  });
+
+  it("treats an empty cursor as absent when called directly", async () => {
+    tx.ledgerEntries.findMany.mockResolvedValue([]);
+    await expect(service.getLedger(dto.userId, { cursor: "" })).resolves.toEqual({
+      items: [],
+      nextCursor: null,
+    });
+    expect(tx.ledgerEntries.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("uses a stable composite cursor for entries with equal timestamps", async () => {
+    const createdAt = new Date("2026-01-01T00:00:00.000Z");
+    const entry = {
+      id: "00000000-0000-4000-8000-000000000003",
+      accountId: account.id,
+      createdAt,
+      transactionTypes: { code: "TOPUP" },
+      transactionDirections: { code: "CREDIT" },
+      referenceTypes: null,
+      amount: new Prisma.Decimal("2"),
+      balanceAfter: new Prisma.Decimal("2"),
+      referenceId: null,
+      description: null,
+    };
+    const older = { ...entry, id: "00000000-0000-4000-8000-000000000002" };
+    tx.ledgerEntries.findMany.mockResolvedValueOnce([entry, older]).mockResolvedValueOnce([older]);
+    tx.ledgerEntries.findUnique.mockResolvedValue({ accountId: account.id, createdAt });
+    const first = await service.getLedger(dto.userId, { limit: 1 });
+    expect(first.items.map((item) => item.id)).toEqual([entry.id]);
+    expect(first.nextCursor).toBeTruthy();
+    const second = await service.getLedger(dto.userId, {
+      limit: 1,
+      cursor: first.nextCursor ?? "",
+    });
+    expect(second.items.map((item) => item.id)).toEqual([older.id]);
+    expect(second.nextCursor).toBeNull();
+    expect(tx.ledgerEntries.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        cursor: { id: entry.id },
+        skip: 1,
+      }),
+    );
+  });
+
+  it("delegates the validated topup and formats the repository result", async () => {
+    const createdAt = new Date("2026-01-01T00:00:00.000Z");
+    const create = vi.spyOn(repository, "createManualTopup").mockResolvedValue({
+      id: account.id,
+      createdAt,
+      balanceAfter: new Prisma.Decimal("12.50"),
+    });
+    const response = await service.topup("admin", dto);
+    expect(create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        adminUserId: "admin",
+        userId: dto.userId,
+        currencyIso: "HNL",
+        amount: new Prisma.Decimal("12.5"),
+        idempotencyKey: dto.idempotencyKey,
+      }),
+    );
+    expect(response).toMatchObject({
+      id: account.id,
+      amount: "12.50",
+      balanceAfter: "12.50",
+      createdAt,
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("uses the default topup limit when no configured value is present", async () => {
+    config.get.mockReturnValue(undefined);
+    await expect(service.topup("admin", { ...dto, amount: "10000.00" })).resolves.toMatchObject({
+      amount: "10000.00",
+    });
+    await expect(service.topup("admin", { ...dto, amount: "10000.01" })).rejects.toMatchObject({
+      code: "WALLET_INVALID_AMOUNT",
+      status: 400,
+    });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("enforces the configured topup limit", async () => {
+    config.get.mockImplementation((key: string) =>
+      key === "WALLET_TOPUP_MAX_AMOUNT" ? "5.25" : undefined,
+    );
+    await expect(service.topup("admin", { ...dto, amount: "5.25" })).resolves.toMatchObject({
+      amount: "5.25",
+    });
+    await expect(service.topup("admin", { ...dto, amount: "5.26" })).rejects.toMatchObject({
+      code: "WALLET_INVALID_AMOUNT",
+      status: 400,
+    });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
+  it("credits only via the immutable ledger and writes an audit in the transaction", async () => {
+    await service.topup("admin", dto);
+    const data = tx.ledgerEntries.create.mock.calls[0][0].data;
+    expect(data.amount.toFixed(2)).toBe("12.50");
+    expect(data.balanceAfter).toBeUndefined();
+    expect(data.referenceId).toBe(data.id);
+    expect(data.createdBy).toBe("admin");
+    expect(tx.accounts.update).not.toHaveBeenCalled();
+    expect(tx.auditLogs.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          actionType: "WALLET_ADMIN_TOPUP",
+          entityPk: data.id,
+          beforeState: { balance: "0.00" },
+          afterState: expect.objectContaining({ amount: "12.50", balance: "12.50" }),
+        }),
+      }),
+    );
+  });
+
+  it("locks the account before writing the ledger and audit in the same transaction", async () => {
+    await service.topup("admin", dto);
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    expect(tx.$queryRaw).toHaveBeenCalledWith(expect.anything(), dto.userId, 1n);
+    const [sql] = tx.$queryRaw.mock.calls[0];
+    expect(sql.join("?")).toMatch(/FOR UPDATE/);
+    expect(sql.join("?")).toMatch(/status_id\s+AS\s+"statusId"/);
+    expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.ledgerEntries.create.mock.invocationCallOrder[0],
+    );
+    expect(tx.ledgerEntries.create.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.auditLogs.create.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("propagates an audit failure from the transaction", async () => {
+    tx.auditLogs.create.mockRejectedValue(new Error("audit unavailable"));
+    await expect(service.topup("admin", dto)).rejects.toThrow("audit unavailable");
+    expect(tx.accounts.update).not.toHaveBeenCalled();
+  });
+
+  it("uses a supplied transaction for the whole topup without starting another", async () => {
+    await repository.createManualTopup(
+      {
+        id: account.id,
+        adminUserId: "admin",
+        userId: dto.userId,
+        currencyIso: "HNL",
+        amount: new Prisma.Decimal(dto.amount),
+        idempotencyKey: dto.idempotencyKey,
+        reason: dto.reason,
+        description: dto.reason,
+      },
+      tx as unknown as Prisma.TransactionClient,
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.ledgerEntries.create).toHaveBeenCalledOnce();
+    expect(tx.auditLogs.create).toHaveBeenCalledOnce();
+  });
+
+  it("leaves conflicts from a supplied transaction to the outer caller", async () => {
+    const conflict = { code: "P2002" };
+    tx.ledgerEntries.create.mockRejectedValue(conflict);
+    await expect(
+      repository.createManualTopup(
+        {
+          id: account.id,
+          adminUserId: "admin",
+          userId: dto.userId,
+          currencyIso: "HNL",
+          amount: new Prisma.Decimal(dto.amount),
+          idempotencyKey: dto.idempotencyKey,
+          reason: dto.reason,
+          description: dto.reason,
+        },
+        tx as unknown as Prisma.TransactionClient,
+      ),
+    ).rejects.toBe(conflict);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.auditLogs.create).not.toHaveBeenCalled();
+  });
+
+  it("maps duplicate keys and wrapped database constraints outside the transaction", async () => {
+    prisma.$transaction.mockRejectedValueOnce({ code: "P2002" });
+    await expect(service.topup("admin", dto)).rejects.toMatchObject({
+      status: 409,
+      code: "WALLET_IDEMPOTENCY_CONFLICT",
+    });
+    prisma.$transaction.mockRejectedValueOnce({
+      meta: { driverAdapterError: { cause: { originalCode: "23514" } } },
+    });
+    await expect(service.topup("admin", dto)).rejects.toMatchObject({ status: 422 });
+  });
+
+  it("rejects a repeated idempotency key without a second audit entry", async () => {
+    tx.ledgerEntries.create
+      .mockImplementationOnce(({ data }: { data: { id: string } }) =>
+        Promise.resolve({
+          id: data.id,
+          balanceAfter: new Prisma.Decimal("12.50"),
+          createdAt: new Date(),
+        }),
+      )
+      .mockRejectedValueOnce({ code: "P2002" });
+    await service.topup("admin", dto);
+    await expect(service.topup("admin", dto)).rejects.toMatchObject({
+      status: 409,
+      code: "WALLET_IDEMPOTENCY_CONFLICT",
+    });
+    expect(tx.auditLogs.create).toHaveBeenCalledTimes(1);
+    expect(tx.accounts.update).not.toHaveBeenCalled();
+  });
+
+  it("does not credit when the requested currency has no account", async () => {
+    tx.$queryRaw.mockResolvedValue([]);
+    await expect(service.topup("admin", { ...dto, currencyIso: "USD" })).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(tx.ledgerEntries.create).not.toHaveBeenCalled();
+    expect(tx.auditLogs.create).not.toHaveBeenCalled();
+  });
+
+  it("does not credit an inactive account", async () => {
+    tx.$queryRaw.mockResolvedValue([
+      { id: account.id, statusId: 2, balance: new Prisma.Decimal("0") },
+    ]);
+    await expect(service.topup("admin", dto)).rejects.toMatchObject({ status: 422 });
+    expect(tx.ledgerEntries.create).not.toHaveBeenCalled();
+    expect(tx.auditLogs.create).not.toHaveBeenCalled();
+  });
+});

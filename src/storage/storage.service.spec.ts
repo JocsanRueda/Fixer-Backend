@@ -45,7 +45,7 @@ describe("KYC private storage", () => {
     expect(url.searchParams.get("X-Amz-Expires")).toBe("300");
     expect(url.searchParams.get("X-Amz-SignedHeaders")).toContain("content-length");
     expect(url.searchParams.get("X-Amz-SignedHeaders")).toContain("content-type");
-    expect(url.searchParams.get("x-amz-meta-filekind")).toBe("FRONT");
+    expect(url.searchParams.get("x-amz-meta-filekind")).toBeNull();
     expect(url.searchParams.has("x-amz-checksum-crc32")).toBe(false);
   });
 
