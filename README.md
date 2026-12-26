@@ -88,6 +88,9 @@ dependency. `files.controller.example.ts` is an unregistered example that
 passes file contents through NestJS; it must not be used for KYC. Storage's
 existing binary upload/download methods are likewise not KYC APIs. KYC must
 use short-lived presigned URLs for direct client-to-storage transfers.
+Production requires an HTTPS storage endpoint and disables the AWS emulator.
+Swagger is available at `/api/docs` only outside production; webhook raw bodies
+are enabled. No webhook HMAC secret is required until a provider is integrated.
 
 Authenticated users request `POST /api/v1/kyc/documents/upload-urls` with `contentType`
 (`image/jpeg`, `image/png`, `image/webp`), `fileKind` (`FRONT`, `BACK`,
@@ -166,6 +169,10 @@ not reset on subsequent runs. Keep the same DNI pepper between runs. Existing
 ledger credits are never updated or duplicated. Conflicting existing catalog
 IDs, emails, documents or active commission policies cause the transaction to
 fail rather than overwrite unrelated records.
+The seed also upserts top-up provider types, statuses and providers. New
+providers are inactive; rerunning the seed preserves an existing provider's
+activation state. Run it twice only against a dedicated development database,
+including when testing with `NODE_ENV=production`.
 
 ## Authentication and user profile
 
