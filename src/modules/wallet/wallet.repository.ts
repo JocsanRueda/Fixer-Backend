@@ -13,7 +13,7 @@ import {
   WALLET_REFERENCE_TYPES,
   WALLET_TRANSACTION_DIRECTIONS,
   WALLET_TRANSACTION_TYPES,
-  WALLENT_CURRENCIES,
+  WALLET_CURRENCIES,
 } from "./wallet.const.js";
 
 type ManualTopup = {
@@ -66,7 +66,7 @@ export class WalletRepository {
 
   findAccount(userId: string) {
     return this.prisma.accounts.findFirst({
-      where: { userId, currencies: { iso: WALLENT_CURRENCIES.HNL } },
+      where: { userId, currencies: { iso: WALLET_CURRENCIES.HNL } },
       include: { currencies: true, accountStatuses: true },
     });
   }
@@ -75,6 +75,19 @@ export class WalletRepository {
     return this.prisma.accounts.findFirst({
       where: { userId, currencies: { iso: currencyIso } },
       select: { balance: true, accountStatuses: { select: { code: true } } },
+    });
+  }
+
+  findSolventUserIds(userIds: string[], requiredAmount: Prisma.Decimal, currencyIso: string) {
+    if (userIds.length === 0) return Promise.resolve([]);
+    return this.prisma.accounts.findMany({
+      where: {
+        userId: { in: userIds },
+        currencies: { iso: currencyIso },
+        accountStatuses: { code: WALLET_ACCOUNT_STATUSES.ACTIVE },
+        balance: { gte: requiredAmount },
+      },
+      select: { userId: true },
     });
   }
 
@@ -167,7 +180,7 @@ export class WalletRepository {
     input: ChargeCommissionParams,
     tx: Prisma.TransactionClient,
   ): Promise<ChargeCommissionResult> {
-    const currency = await this.findCurrency(input.currencyIso ?? WALLENT_CURRENCIES.HNL, tx);
+    const currency = await this.findCurrency(input.currencyIso ?? WALLET_CURRENCIES.HNL, tx);
     if (!currency) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
     const account = await this.lockAccount(input.userId, currency.id, tx);
     if (!account) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);

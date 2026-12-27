@@ -64,7 +64,10 @@ export class KycDocumentsService {
   }
 
   async isVerified(userId: string): Promise<boolean> {
-    // Implementation should check if the user's KYC documents are verified
     return this.repository.isVerified(userId);
+  }
+
+  async filterApprovedUserIds(userIds: string[]): Promise<Set<string>> {
+    return new Set(await this.repository.findApprovedUserIds(userIds));
   }
 }

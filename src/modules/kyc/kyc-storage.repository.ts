@@ -5,6 +5,13 @@ import { PrismaService } from "../../core/prisma/prisma.service.js";
 export class KycStorageRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  findProviderByCode(code: string) {
+    return this.prisma.storageProviders.findUnique({
+      where: { code },
+      select: { id: true, code: true },
+    });
+  }
+
   async findFile(id: string) {
     const fileId = BigInt(id);
 

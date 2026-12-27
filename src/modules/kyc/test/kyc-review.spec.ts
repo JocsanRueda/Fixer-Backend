@@ -237,3 +237,52 @@ describe("KycVerifiedGuard", () => {
     await expect(guard.canActivate(context)).rejects.toMatchObject({ status: 403 });
   });
 });
+
+describe("KYC batch verification", () => {
+  const prisma = {
+    documents: { findMany: vi.fn() },
+    blockedDocuments: { findMany: vi.fn() },
+  };
+  const repository = new KycDocumentsRepository(prisma as unknown as PrismaService);
+  const service = new KycDocumentsService(
+    {} as never,
+    {} as never,
+    repository,
+    {} as never,
+    {} as never,
+  );
+
+  beforeEach(() => vi.resetAllMocks());
+
+  it("returns approved users except those with blocked hashes", async () => {
+    prisma.documents.findMany.mockResolvedValue([
+      { userId: "approved", numberHash: "a" },
+      { userId: "blocked", numberHash: "b" },
+    ]);
+    prisma.blockedDocuments.findMany.mockResolvedValue([{ numberHash: "b" }]);
+    await expect(
+      service.filterApprovedUserIds(["approved", "blocked", "pending"]),
+    ).resolves.toEqual(new Set(["approved"]));
+    expect(prisma.documents.findMany).toHaveBeenCalledWith({
+      where: {
+        userId: { in: ["approved", "blocked", "pending"] },
+        isUniqueValid: true,
+        documentTypes: { code: "DNI" },
+        verificationStatuses: { code: "APPROVED" },
+      },
+      select: { userId: true, numberHash: true },
+    });
+    expect(prisma.blockedDocuments.findMany).toHaveBeenCalledWith({
+      where: { numberHash: { in: ["a", "b"] } },
+      select: { numberHash: true },
+    });
+  });
+
+  it("avoids queries for an empty batch and skips blocked lookup without documents", async () => {
+    await expect(service.filterApprovedUserIds([])).resolves.toEqual(new Set());
+    expect(prisma.documents.findMany).not.toHaveBeenCalled();
+    prisma.documents.findMany.mockResolvedValue([]);
+    await expect(service.filterApprovedUserIds(["pending"])).resolves.toEqual(new Set());
+    expect(prisma.blockedDocuments.findMany).not.toHaveBeenCalled();
+  });
+});
