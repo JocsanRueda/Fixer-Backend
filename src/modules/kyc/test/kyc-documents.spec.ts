@@ -10,6 +10,8 @@ import { WalletService } from "../../wallet/wallet.service.js";
 import { DniHasherService } from "../dni-hasher.service.js";
 import { KycDocumentsRepository } from "../kyc-documents.repository.js";
 import { KycDocumentsService } from "../kyc-documents.service.js";
+import { KycStorageRepository } from "../kyc-storage.repository.js";
+import { KycStorageService } from "../kyc-storage.service.js";
 
 const USER = "c3299a7f-d335-4f34-9631-000000000001";
 const DNI = "0801199012345";
@@ -31,6 +33,34 @@ const files = [
     providerCode: "S3",
   },
 ];
+
+describe("KYC storage provider resolution", () => {
+  const prisma = { storageProviders: { findUnique: vi.fn() } };
+  const repository = new KycStorageRepository(prisma as unknown as PrismaService);
+  const service = new KycStorageService({} as never, repository);
+
+  beforeEach(() => vi.resetAllMocks());
+
+  it("resolves the explicit provider code without an active filter", async () => {
+    prisma.storageProviders.findUnique.mockResolvedValue({ id: 2, code: "R2" });
+    await expect(service.resolveStorageProviderByCode("R2")).resolves.toEqual({
+      id: 2,
+      code: "R2",
+    });
+    expect(prisma.storageProviders.findUnique).toHaveBeenCalledWith({
+      where: { code: "R2" },
+      select: { id: true, code: true },
+    });
+  });
+
+  it("reports an unconfigured provider without silently defaulting", async () => {
+    prisma.storageProviders.findUnique.mockResolvedValue(null);
+    await expect(service.resolveStorageProviderByCode("MISSING")).rejects.toMatchObject({
+      status: 500,
+      message: "Storage provider is not configured",
+    });
+  });
+});
 
 describe("KYC document submission", () => {
   const storage = { verifyUploadedObject: vi.fn() };

@@ -45,7 +45,7 @@ export const WALLET_ERRORS = {
   ],
 } as const;
 
-export const WALLENT_CURRENCIES = {
+export const WALLET_CURRENCIES = {
   HNL: "HNL",
   USD: "USD",
 } as const;

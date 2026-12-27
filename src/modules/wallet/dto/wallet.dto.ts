@@ -11,7 +11,7 @@ import {
   MinLength,
   ValidateIf,
 } from "class-validator";
-import { WALLET_ACCOUNT_STATUSES, WALLENT_CURRENCIES } from "../wallet.const.js";
+import { WALLET_ACCOUNT_STATUSES, WALLET_CURRENCIES } from "../wallet.const.js";
 
 export class LedgerQueryDto {
   @ApiPropertyOptional({ default: 20, minimum: 1, maximum: 50 })
@@ -44,7 +44,7 @@ export class AdminTopupDto {
   @Matches(/^(?!0+(?:\.0{1,2})?$)\d{1,12}(?:\.\d{1,2})?$/)
   amount!: string;
 
-  @ApiPropertyOptional({ default: WALLENT_CURRENCIES.HNL })
+  @ApiPropertyOptional({ default: WALLET_CURRENCIES.HNL })
   @ValidateIf((dto: AdminTopupDto) => dto.currencyIso !== undefined)
   @IsString()
   @Matches(/^[A-Z]{3}$/)
@@ -73,7 +73,7 @@ export class AdminTopupDto {
 
 export class WalletResponseDto {
   @ApiProperty({ format: "uuid" }) id!: string;
-  @ApiProperty({ example: WALLENT_CURRENCIES.HNL }) currencyIso!: string;
+  @ApiProperty({ example: WALLET_CURRENCIES.HNL }) currencyIso!: string;
   @ApiProperty({ example: WALLET_ACCOUNT_STATUSES.ACTIVE }) statusCode!: string;
   @ApiProperty({ example: "0.00" }) balance!: string;
   @ApiProperty() updatedAt!: Date;

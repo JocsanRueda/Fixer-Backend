@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, InternalServerErrorException } from "@nestjs/common";
 import { ApiException } from "../../core/http/api-exception.js";
 import { StorageService } from "../../storage/storage.service.js";
 import { UploadUrlDto } from "./dto/upload-url.dto.js";
@@ -14,6 +14,12 @@ export class KycStorageService {
 
   createUploadUrl(userId: string, dto: UploadUrlDto) {
     return this.storage.createKycUploadUrl(userId, dto);
+  }
+
+  async resolveStorageProviderByCode(code: string): Promise<{ id: number; code: string }> {
+    const provider = await this.repository.findProviderByCode(code);
+    if (!provider) throw new InternalServerErrorException("Storage provider is not configured");
+    return provider;
   }
 
   async createViewUrl(id: string) {

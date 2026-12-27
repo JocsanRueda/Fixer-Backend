@@ -70,6 +70,28 @@ export class KycDocumentsRepository {
     return blocked === null;
   }
 
+  async findApprovedUserIds(userIds: string[]): Promise<string[]> {
+    if (userIds.length === 0) return [];
+
+    const documents = await this.prisma.documents.findMany({
+      where: {
+        userId: { in: userIds },
+        isUniqueValid: true,
+        documentTypes: { code: KYC_DOCUMENT_TYPES.DNI },
+        verificationStatuses: { code: KYC_VERIFICATION_STATUSES.APPROVED },
+      },
+      select: { userId: true, numberHash: true },
+    });
+    if (documents.length === 0) return [];
+
+    const blockedDocuments = await this.prisma.blockedDocuments.findMany({
+      where: { numberHash: { in: [...new Set(documents.map((doc) => doc.numberHash))] } },
+      select: { numberHash: true },
+    });
+    const blockedHashes = new Set(blockedDocuments.map((doc) => doc.numberHash));
+    return documents.filter((doc) => !blockedHashes.has(doc.numberHash)).map((doc) => doc.userId);
+  }
+
   async review(
     id: string,
     adminUserId: string,

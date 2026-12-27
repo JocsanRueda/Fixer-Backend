@@ -21,6 +21,7 @@ describe("WalletService", () => {
       createMany: vi.fn(),
       findUniqueOrThrow: vi.fn(),
       findFirst: vi.fn(),
+      findMany: vi.fn(),
       update: vi.fn(),
     },
     transactionDirections: { findUniqueOrThrow: vi.fn() },
@@ -374,6 +375,27 @@ describe("WalletService", () => {
       ).toEqual(new Prisma.Decimal("10.1"));
     });
 
+    it("accepts minor units from zero to six and rejects values outside that range", () => {
+      for (const minorUnit of [0, 6]) {
+        expect(() =>
+          service.calculateCommissionAmount(
+            new Prisma.Decimal("10"),
+            new Prisma.Decimal("0.1"),
+            minorUnit,
+          ),
+        ).not.toThrow();
+      }
+      for (const minorUnit of [-1, 7, 1.5, NaN]) {
+        expect(() =>
+          service.calculateCommissionAmount(
+            new Prisma.Decimal("10"),
+            new Prisma.Decimal("0.1"),
+            minorUnit,
+          ),
+        ).toThrow();
+      }
+    });
+
     it.each([
       ["0", "0.1"],
       ["1", "-0.1"],
@@ -409,6 +431,35 @@ describe("WalletService", () => {
           service.hasSufficientBalance(dto.userId, new Prisma.Decimal("80")),
         ).resolves.toBe(false);
       }
+    });
+
+    it("filters solvent users with one query and defaults to HNL", async () => {
+      const amount = new Prisma.Decimal("80.00");
+      tx.accounts.findMany.mockResolvedValue([{ userId: "solvent" }]);
+      await expect(service.filterSolventUserIds(["solvent", "insolvent"], amount)).resolves.toEqual(
+        new Set(["solvent"]),
+      );
+      expect(tx.accounts.findMany).toHaveBeenCalledOnce();
+      expect(tx.accounts.findMany).toHaveBeenCalledWith({
+        where: {
+          userId: { in: ["solvent", "insolvent"] },
+          currencies: { iso: "HNL" },
+          accountStatuses: { code: "ACTIVE" },
+          balance: { gte: amount },
+        },
+        select: { userId: true },
+      });
+      await service.filterSolventUserIds(["solvent"], amount, "USD");
+      expect(tx.accounts.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({ where: expect.objectContaining({ currencies: { iso: "USD" } }) }),
+      );
+    });
+
+    it("returns an empty solvent set without querying an empty batch", async () => {
+      await expect(service.filterSolventUserIds([], new Prisma.Decimal("1"))).resolves.toEqual(
+        new Set(),
+      );
+      expect(tx.accounts.findMany).not.toHaveBeenCalled();
     });
 
     it("does not insert an entry for an exemption", async () => {

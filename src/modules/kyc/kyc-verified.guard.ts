@@ -4,11 +4,11 @@ import { KycDocumentsService } from "./kyc-documents.service.js";
 
 @Injectable()
 export class KycVerifiedGuard implements CanActivate {
-  constructor(private readonly repository: KycDocumentsService) {}
+  constructor(private readonly kycDocuments: KycDocumentsService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const user = context.switchToHttp().getRequest<AuthenticatedRequest>().user;
-    if (!user || !(await this.repository.isVerified(user.id))) throw new ForbiddenException();
+    if (!user || !(await this.kycDocuments.isVerified(user.id))) throw new ForbiddenException();
     return true;
   }
 }

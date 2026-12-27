@@ -67,8 +67,6 @@ export class StorageService {
 
     const expiresInSeconds = this.configService.getOrThrow<number>("STORAGE_UPLOAD_TTL_SECONDS");
 
-    console.warn(`Creating KYC upload URL for user: ${userId}, file: ${JSON.stringify(file)}`);
-
     const command = new PutObjectCommand({
       Bucket: this.configService.getOrThrow<string>("STORAGE_BUCKET"),
       Key: objectKey,

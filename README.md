@@ -255,6 +255,15 @@ requires an approved, unique-valid DNI that is not blocked; it does not itself
 authenticate requests. Applying the guard to alerts and offers is outside this
 change.
 
+For batch candidate filtering, `KycDocumentsService.filterApprovedUserIds`
+excludes blocked documents and `WalletService.filterSolventUserIds` selects
+active accounts in the requested currency (HNL by default). Both return sets of
+user IDs and skip database queries for an empty batch. Their results are
+advisory reads that can become stale, not a substitute for authorization or
+transactional balance checks. `KycStorageService.resolveStorageProviderByCode`
+resolves an explicit provider code to its ID and code, or fails if it is not
+configured.
+
 T-10 integration point: approval commits only the KYC review and audit. A future
 integration must publish a durable post-commit approval event or use an outbox
 to provision the wallet through its public API. No wallet access or event

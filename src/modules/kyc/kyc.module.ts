@@ -29,6 +29,6 @@ import { WalletModule } from "../wallet/wallet.module.js";
     KycDocumentsService,
     KycVerifiedGuard,
   ],
-  exports: [KycVerifiedGuard, KycDocumentsService],
+  exports: [KycVerifiedGuard, KycDocumentsService, KycStorageService],
 })
 export class KycModule {}

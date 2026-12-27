@@ -34,6 +34,7 @@ describe("KYC private storage", () => {
   });
 
   it("signs a private PUT for the authenticated user with short TTL and bound headers", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const result = await service.createKycUploadUrl(USER, {
       contentType: "image/jpeg",
       fileKind: "FRONT",
@@ -47,6 +48,8 @@ describe("KYC private storage", () => {
     expect(url.searchParams.get("X-Amz-SignedHeaders")).toContain("content-type");
     expect(url.searchParams.get("x-amz-meta-filekind")).toBeNull();
     expect(url.searchParams.has("x-amz-checksum-crc32")).toBe(false);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("rejects foreign, malformed and traversal keys without querying storage", async () => {

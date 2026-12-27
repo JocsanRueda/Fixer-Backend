@@ -15,7 +15,7 @@ import {
   WALLET_REFERENCE_TYPES,
   WALLET_TRANSACTION_DIRECTIONS,
   WALLET_TRANSACTION_TYPES,
-  WALLENT_CURRENCIES,
+  WALLET_CURRENCIES,
 } from "./wallet.const.js";
 import { WalletRepository, type WalletTransaction } from "./wallet.repository.js";
 import { decodeCursor } from "../../lib/decodeCursors.js";
@@ -29,7 +29,7 @@ export class WalletService {
 
   async ensureAccountForUser(
     userId: string,
-    currencyIso = WALLENT_CURRENCIES.HNL,
+    currencyIso = WALLET_CURRENCIES.HNL,
     tx?: WalletTransaction,
   ) {
     return this.repository.ensureAccount(userId, currencyIso, tx);
@@ -48,7 +48,7 @@ export class WalletService {
       rateRatio.gt(1) ||
       !Number.isInteger(minorUnit) ||
       minorUnit < 0 ||
-      minorUnit > 1_000_000_000
+      minorUnit > 6
     ) {
       throw new ApiException(...WALLET_ERRORS.INVALID_COMMISSION);
     }
@@ -58,7 +58,7 @@ export class WalletService {
   async hasSufficientBalance(
     userId: string,
     requiredAmount: Prisma.Decimal,
-    currencyIso: string = WALLENT_CURRENCIES.HNL,
+    currencyIso: string = WALLET_CURRENCIES.HNL,
   ): Promise<boolean> {
     const account = await this.repository.findAccountBalance(userId, currencyIso);
     return (
@@ -66,6 +66,15 @@ export class WalletService {
       account.accountStatuses.code === WALLET_ACCOUNT_STATUSES.ACTIVE &&
       account.balance.gte(requiredAmount)
     );
+  }
+
+  async filterSolventUserIds(
+    userIds: string[],
+    requiredAmount: Prisma.Decimal,
+    currencyIso: string = WALLET_CURRENCIES.HNL,
+  ): Promise<Set<string>> {
+    const accounts = await this.repository.findSolventUserIds(userIds, requiredAmount, currencyIso);
+    return new Set(accounts.map((account) => account.userId));
   }
 
   async chargeCommission(
@@ -156,7 +165,7 @@ export class WalletService {
       id: randomUUID(),
       adminUserId,
       userId: dto.userId,
-      currencyIso: dto.currencyIso ?? WALLENT_CURRENCIES.HNL,
+      currencyIso: dto.currencyIso ?? WALLET_CURRENCIES.HNL,
       amount,
       idempotencyKey: dto.idempotencyKey,
       description,
