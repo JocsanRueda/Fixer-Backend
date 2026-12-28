@@ -97,7 +97,7 @@ model addresses {
   reference         String?
   accessNotes       String?                   @map("access_notes") @db.VarChar(255)
   cities            cities                    @relation(fields: [cityId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  zones             zones?                    @relation(fields: [zoneId], references: [id], onUpdate: NoAction)
+  zones             zones?                    @relation(fields: [zoneId, cityId], references: [id, cityId], onDelete: NoAction, onUpdate: NoAction, map: "fk_geo_addresses_zone_city")
   userAddresses     userAddresses[]
   jobs              jobs[]
 
@@ -140,11 +140,12 @@ model userAddresses {
   addressId BigInt    @map("address_id")
   isPrimary Boolean   @default(false) @map("is_primary")
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  addresses addresses @relation(fields: [addressId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  addresses addresses @relation(fields: [addressId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   users     users     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([userId, addressId])
   @@index([userId], map: "idx_user_addresses_user_id")
+  @@index([addressId], map: "idx_geo_user_addresses_address_id")
   @@map("user_addresses")
   @@schema("geo")
 }
@@ -163,6 +164,7 @@ model zones {
   cities        cities                   @relation(fields: [cityId], references: [id], onUpdate: NoAction)
 
   @@unique([cityId, name], map: "uq_geo_zones_city_name")
+  @@unique([id, cityId], map: "uq_geo_zones_id_city")
   @@index([boundary], map: "idx_geo_zones_boundary_gist", type: Gist)
   @@schema("geo")
 }
