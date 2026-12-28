@@ -12,6 +12,7 @@ import { KycModule } from "./modules/kyc/kyc.module.js";
 import { WalletModule } from "./modules/wallet/wallet.module.js";
 import { TopupModule } from "./modules/wallet/topup.module.js";
 import { GeoModule } from "./modules/geo/geo.module.js";
+import { WorkerProfileModule } from "./modules/marketplace/worker-profile.module.js";
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -37,6 +38,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     WalletModule,
     TopupModule,
     GeoModule,
+    WorkerProfileModule,
   ],
   controllers: [AppController],
   providers: [AppService],

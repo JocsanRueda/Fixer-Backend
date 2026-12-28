@@ -80,6 +80,22 @@ GEO_INTEGRATION_APPROVED=local-docker \
 pnpm exec vitest run src/modules/geo/test/geo.postgis.integration.spec.ts
 ```
 
+## Worker profile
+
+`GET /api/v1/marketplace/categories` lists active categories. Authenticated users
+can read their worker profile at `GET /api/v1/marketplace/workers/me` and replace
+it at `PUT /api/v1/marketplace/workers/me/profile`. The replacement requires
+`baseCityId`, `baseLocation` (`lat` and `lng`), `maxRadiusKm` (1–50), and at
+least one unique active category in `skills`, each with a `level` (1–5).
+`bio`, profile `yearsExperience`, and skill `yearsExperience` are optional.
+Saving a profile always disables availability.
+
+`PATCH /api/v1/marketplace/workers/me/availability` accepts `available`.
+Enabling requires a complete profile and an approved, non-blocked identity;
+disabling does not require KYC approval. All identifiers in these responses are
+strings. The existing database must provide the worker-counter initialization
+trigger; this repository does not install or modify it.
+
 ## Wallet
 
 Approving KYC creates the user's HNL wallet in the same transaction. Authenticated

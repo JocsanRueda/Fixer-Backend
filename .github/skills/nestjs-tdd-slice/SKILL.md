@@ -25,4 +25,5 @@ Antes de dar por terminada la tarea, verifica que compilen los tipos y pasen las
 
 ## Learnings
 
+- Centraliza códigos, mensajes y estados HTTP de errores en el archivo de constantes del dominio y reutilízalos al lanzar excepciones, siguiendo `KYC_ERRORS` en `src/modules/kyc/kyc.const.ts`. En Marketplace usa `src/modules/marketplace/marketplace.constant.ts`; evita literales de error en servicios y repositorios.
 - Prefiere consultas de Prisma en el repositorio y evita SQL manual cuando Prisma soporte la operación. Para operaciones que requieran SQL, como `SELECT ... FOR UPDATE`, usa `$queryRaw` parametrizado dentro de la transacción y reutiliza tipos generados por Prisma (por ejemplo, `Pick<accounts, "id" | "statusId" | "balance">`), con alias SQL que coincidan con sus propiedades. El tipo genérico de `$queryRaw` no valida el resultado en ejecución: comprueba la consulta contra el esquema real y prueba el flujo transaccional.

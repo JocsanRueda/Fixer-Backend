@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import type { Prisma } from "../../generated/prisma/client.js";
 import { ApiException } from "../../core/http/api-exception.js";
 import { StorageService } from "../../storage/storage.service.js";
 import { AuthService } from "../iam/auth/auth.service.js";
@@ -63,8 +64,8 @@ export class KycDocumentsService {
     return this.repository.create({ userId, ...this.hasher.hash(dto.dni), files });
   }
 
-  async isVerified(userId: string): Promise<boolean> {
-    return this.repository.isVerified(userId);
+  async isVerified(userId: string, tx?: Prisma.TransactionClient): Promise<boolean> {
+    return tx ? this.repository.isVerified(userId, tx) : this.repository.isVerified(userId);
   }
 
   async filterApprovedUserIds(userIds: string[]): Promise<Set<string>> {
