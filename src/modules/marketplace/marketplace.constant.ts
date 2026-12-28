@@ -1,6 +1,64 @@
 import { HttpStatus } from "@nestjs/common";
 
+export const JOB_STATUS = { OPEN: "OPEN" } as const;
+export const JOB_CURRENCY = "HNL" as const;
+export const JOB_WORKER_ROLE = "WORKER" as const;
+
+export const JOB_PATTERNS = {
+  ID: /^[1-9]\d{0,18}$/,
+  BUDGET: /^(?=.*[1-9])\d{1,10}(?:\.\d{1,2})?$/,
+} as const;
+
+const MAX_JOB_IMAGES = 5;
+const MAX_JOB_AUDIOS = 2;
+
+export const JOB_LIMITS = {
+  MAX_ID: 9_223_372_036_854_775_807n,
+  MAX_IMAGES: MAX_JOB_IMAGES,
+  MAX_AUDIOS: MAX_JOB_AUDIOS,
+  MAX_ATTACHMENTS: MAX_JOB_IMAGES + MAX_JOB_AUDIOS,
+  MAX_TITLE_LENGTH: 160,
+  MIN_EXPIRY_HOURS: 1,
+  MAX_EXPIRY_HOURS: 168,
+  DEFAULT_PAGE_SIZE: 20,
+  MAX_PAGE_SIZE: 100,
+} as const;
+
+export const MILLISECONDS_PER_HOUR = 60 * 60 * 1000;
+
 export const MARKETPLACE_ERRORS = {
+  JOB_ATTACHMENT_INVALID: [
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    "JOB_ATTACHMENT_INVALID",
+    "The job attachment is invalid.",
+  ],
+  JOB_ATTACHMENT_NOT_UPLOADED: [
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    "JOB_ATTACHMENT_NOT_UPLOADED",
+    "The job attachment has not been uploaded.",
+  ],
+  JOB_CATEGORY_INVALID: [
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    "JOB_CATEGORY_INVALID",
+    "The category is not active or does not exist.",
+  ],
+  JOB_NOT_FOUND: [HttpStatus.NOT_FOUND, "JOB_NOT_FOUND", "Job not found."],
+  JOB_CURSOR_INVALID: [HttpStatus.BAD_REQUEST, "JOB_CURSOR_INVALID", "Invalid cursor."],
+  JOB_INPUT_INVALID: [
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    "JOB_INPUT_INVALID",
+    "The job input is invalid.",
+  ],
+  JOB_CATALOG_NOT_CONFIGURED: [
+    HttpStatus.INTERNAL_SERVER_ERROR,
+    "JOB_CATALOG_NOT_CONFIGURED",
+    "Job catalog is not configured",
+  ],
+  JOB_MEDIA_CATALOG_NOT_CONFIGURED: [
+    HttpStatus.INTERNAL_SERVER_ERROR,
+    "JOB_MEDIA_CATALOG_NOT_CONFIGURED",
+    "Job media catalog is not configured",
+  ],
   INVALID_ID_RANGE: [
     HttpStatus.BAD_REQUEST,
     "VALIDATION_ERROR",

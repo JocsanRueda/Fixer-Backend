@@ -249,8 +249,12 @@ export class GeoRepository {
     return address;
   }
 
-  async findOwnedAddressForJob(userId: string, addressId: bigint) {
-    const [address] = await this.prisma.$queryRaw<OwnedAddressRow[]>`
+  async findOwnedAddressForJob(
+    userId: string,
+    addressId: bigint,
+    tx: Prisma.TransactionClient = this.prisma,
+  ) {
+    const [address] = await tx.$queryRaw<OwnedAddressRow[]>`
       SELECT
         a.id::text AS "id",
         a.city_id::text AS "cityId",

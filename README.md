@@ -96,6 +96,40 @@ disabling does not require KYC approval. All identifiers in these responses are
 strings. The existing database must provide the worker-counter initialization
 trigger; this repository does not install or modify it.
 
+## Marketplace jobs
+
+Clients request a private upload URL at
+`POST /api/v1/marketplace/jobs/attachments/upload-url` using `mediaType`
+(`IMAGE` or `AUDIO`), `mimeType`, and integer `sizeBytes`. Upload the file
+with the signed `Content-Type` and `Content-Length` headers. Images support
+JPEG, PNG and WebP up to 10 MiB; audio supports MP4, MPEG, AAC, OGG, WebM,
+M4A and X-M4A up to 5 MiB.
+
+`POST /api/v1/marketplace/jobs` accepts `categoryId`, `title`, `description`,
+`suggestedBudget` (a positive decimal string with at most two fractional digits),
+`currency` (`HNL`), optional `preferredStartAt`, an owned `addressId`,
+`expiresInHours` (1–168), and `attachments`. Each attachment includes the
+returned `storageKey`, its `mediaType`, `mimeType`, `sizeBytes`, and optionally
+`durationSeconds` for audio. At most five images and two audio files are allowed.
+The API verifies uploaded objects before creating the job and stores keys and
+metadata, not signed URLs.
+
+`GET /api/v1/marketplace/jobs/me` accepts optional `status`, `limit` and
+`cursor`. `GET /api/v1/marketplace/jobs/:jobId` returns temporary download URLs
+to the owner or a verified worker; the worker receives a redacted zone label.
+Other users receive 404. Treat signed URLs as private and do not cache them.
+The database must have `IMAGE` and `AUDIO` media catalog entries; the project
+seed includes them but is not run automatically.
+
+The rollback integration test requires an isolated, pre-seeded local Docker
+database with the existing schema and catalogs:
+
+```bash
+JOBS_INTEGRATION_DATABASE_URL='postgresql://LOCAL_USER@127.0.0.1:5432/jobs_integration' \
+JOBS_INTEGRATION_APPROVED=local-docker \
+pnpm exec vitest run src/modules/marketplace/test/jobs.integration.spec.ts
+```
+
 ## Wallet
 
 Approving KYC creates the user's HNL wallet in the same transaction. Authenticated

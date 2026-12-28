@@ -103,6 +103,9 @@ async function main(): Promise<void> {
         await seedCatalog(["OPEN", "ASSIGNED", "COMPLETED", "CANCELLED"], (item) =>
           tx.jobStatuses.upsert({ where: { code: item.code }, create: item, update: {} }),
         );
+        await seedCatalog(["IMAGE", "AUDIO"], (item) =>
+          tx.mediaTypes.upsert({ where: { code: item.code }, create: item, update: {} }),
+        );
         await seedCatalog(["PENDING", "ACCEPTED", "REJECTED", "WITHDRAWN", "SUPERSEDED"], (item) =>
           tx.offerStatuses.upsert({ where: { code: item.code }, create: item, update: {} }),
         );

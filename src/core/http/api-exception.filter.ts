@@ -26,6 +26,10 @@ export class ApiExceptionFilter implements ExceptionFilter {
     if (error.statusCode >= HttpStatus.INTERNAL_SERVER_ERROR) {
       const exceptionType =
         exception instanceof Error ? exception.constructor.name : typeof exception;
+      const domainCode =
+        exception instanceof ApiException && /^[A-Z][A-Z0-9_]{0,79}$/.test(exception.code)
+          ? `; code=${exception.code}`
+          : "";
       let databaseCodes = "";
       if (exception instanceof Prisma.PrismaClientKnownRequestError) {
         const prismaCode = /^P\d{4}$/.test(exception.code) ? exception.code : undefined;
@@ -61,7 +65,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
         }
       }
       this.logger.error(
-        `Unhandled API exception (${exceptionType})${databaseCodes}; requestId=${requestId}`,
+        `Unhandled API exception (${exceptionType})${domainCode}${databaseCodes}; requestId=${requestId}`,
       );
     }
     response.status(error.statusCode).json({
