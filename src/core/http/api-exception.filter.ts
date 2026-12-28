@@ -8,6 +8,7 @@ import {
   Logger,
 } from "@nestjs/common";
 import type { Request, Response } from "express";
+import { Prisma } from "../../generated/prisma/client.js";
 import { API_ERRORS, HTTP_ERROR_CODES } from "./api-error.const.js";
 import { ApiException } from "./api-exception.js";
 
@@ -25,7 +26,43 @@ export class ApiExceptionFilter implements ExceptionFilter {
     if (error.statusCode >= HttpStatus.INTERNAL_SERVER_ERROR) {
       const exceptionType =
         exception instanceof Error ? exception.constructor.name : typeof exception;
-      this.logger.error(`Unhandled API exception (${exceptionType}); requestId=${requestId}`);
+      let databaseCodes = "";
+      if (exception instanceof Prisma.PrismaClientKnownRequestError) {
+        const prismaCode = /^P\d{4}$/.test(exception.code) ? exception.code : undefined;
+        const adapter = exception.meta?.driverAdapterError;
+        const cause =
+          typeof adapter === "object" && adapter !== null && "cause" in adapter
+            ? adapter.cause
+            : undefined;
+        const originalCode =
+          typeof cause === "object" && cause !== null && "originalCode" in cause
+            ? cause.originalCode
+            : undefined;
+        const sqlState =
+          typeof originalCode === "string" && /^[A-Z0-9]{5}$/.test(originalCode)
+            ? originalCode
+            : undefined;
+        if (prismaCode) databaseCodes += `; prismaCode=${prismaCode}`;
+        if (sqlState) databaseCodes += `; sqlState=${sqlState}`;
+        if (
+          typeof cause === "object" &&
+          cause !== null &&
+          "kind" in cause &&
+          cause.kind === "UnsupportedNativeDataType"
+        ) {
+          databaseCodes += "; adapterError=UnsupportedNativeDataType";
+          if (
+            "type" in cause &&
+            typeof cause.type === "string" &&
+            /^[A-Za-z0-9_]{1,63}$/.test(cause.type)
+          ) {
+            databaseCodes += `; nativeType=${cause.type}`;
+          }
+        }
+      }
+      this.logger.error(
+        `Unhandled API exception (${exceptionType})${databaseCodes}; requestId=${requestId}`,
+      );
     }
     response.status(error.statusCode).json({
       ...error,

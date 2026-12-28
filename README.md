@@ -55,6 +55,31 @@ the Prisma schema; this repository does not provide migrations for them.
 `PrismaService` is provided once by the global `CoreModule`; import its class
 from `src/core/prisma/prisma.service.ts` when injecting it.
 
+Geo address coordinate, location-presence, and reference-length checks and the
+location synchronization trigger are maintained in PostgreSQL, not Prisma.
+The partial unique index on `user_addresses.user_id` permits multiple addresses
+per user but at most one primary. Query `userAddresses` directly rather than
+relying on Prisma's singular `users.userAddresses` relation.
+Primary-address changes use a transaction-scoped advisory lock derived from the
+user ID. All application writers changing primary addresses must acquire the
+same lock; the partial unique index remains the final database safeguard.
+Unexpected Prisma errors log safe error codes and the request ID, without
+logging raw database messages or queries.
+The Geo API lists cities and serviceable zones and lets authenticated users
+manage their own addresses at `/api/v1/geo/addresses/me`. Exact coordinates
+are returned only to the address owner; public job labels should use the
+zone/neighborhood/city lookup from `GeoService`.
+
+The PostGIS trigger integration test expects an isolated local Docker database
+with the repository's existing Geo schema, constraints, PostGIS extension, and
+triggers already installed:
+
+```bash
+GEO_INTEGRATION_DATABASE_URL='postgresql://LOCAL_USER@127.0.0.1:5432/geo_integration' \
+GEO_INTEGRATION_APPROVED=local-docker \
+pnpm exec vitest run src/modules/geo/test/geo.postgis.integration.spec.ts
+```
+
 ## Wallet
 
 Approving KYC creates the user's HNL wallet in the same transaction. Authenticated
