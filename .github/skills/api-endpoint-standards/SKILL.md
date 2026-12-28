@@ -62,3 +62,4 @@ Todas las respuestas `4xx` y `5xx` deben seguir esta estructura uniforme:
 - `details`: arreglo opcional usado principalmente para errores de validación por campo (`400 VALIDATION_ERROR`). En conflictos de negocio (`409`) normalmente se omite o se devuelve vacío (`[]`).
 - `requestId`: propaga `x-request-id` entrante o genera uno por solicitud.
 - Prohibido exponer stack traces, consultas SQL o errores crudos de Prisma/AWS al cliente.
+- Define y reutiliza códigos, mensajes y estados HTTP de errores en el archivo de constantes del dominio, siguiendo `KYC_ERRORS` en `src/modules/kyc/kyc.const.ts`. En Marketplace usa `src/modules/marketplace/marketplace.constant.ts`; lanza `new ApiException(...MARKETPLACE_ERRORS.PROFILE_NOT_FOUND)` en lugar de literales en línea.

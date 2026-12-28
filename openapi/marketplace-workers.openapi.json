@@ -1,0 +1,606 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Fixer Marketplace - Perfil del técnico",
+    "version": "1.0.0",
+    "description": "Colección para consultar oficios y configurar el perfil y la disponibilidad.\nImporta este archivo en Apidog, Postman u otro cliente compatible con OpenAPI.\nConfigura un JWT Bearer para las rutas privadas.\n\nAntes de probar el perfil, sustituye baseCityId por una ciudad existente y\ncategoryId por el identificador de una categoría activa devuelta por\nGET /marketplace/categories. Los identificadores de los ejemplos no\ngarantizan que esos registros existan en tu base de datos.\n"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:3000/api/v1",
+      "description": "Servidor local"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Marketplace"
+    }
+  ],
+  "paths": {
+    "/marketplace/categories": {
+      "get": {
+        "tags": [
+          "Marketplace"
+        ],
+        "operationId": "listMarketplaceCategories",
+        "summary": "Consultar categorías activas",
+        "responses": {
+          "200": {
+            "description": "Categorías activas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Category"
+                  }
+                },
+                "example": [
+                  {
+                    "id": "1",
+                    "parentId": null,
+                    "code": "ELECTRICIDAD",
+                    "name": "Electricidad",
+                    "active": true
+                  }
+                ]
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/marketplace/workers/me": {
+      "get": {
+        "tags": [
+          "Marketplace"
+        ],
+        "operationId": "getMyWorkerProfile",
+        "summary": "Consultar mi perfil de técnico",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/WorkerProfile"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/WorkerNotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/marketplace/workers/me/profile": {
+      "put": {
+        "tags": [
+          "Marketplace"
+        ],
+        "operationId": "replaceMyWorkerProfile",
+        "summary": "Crear o reemplazar mi perfil de técnico",
+        "description": "Reemplaza el perfil y todas sus habilidades. Siempre establece\navailable en false. Puede usarse con KYC pendiente; el servidor calcula\nonboardingCompleted. Cada categoría debe estar activa y no repetirse.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerProfileRequest"
+              },
+              "examples": {
+                "perfilCompleto": {
+                  "summary": "Perfil completo",
+                  "value": {
+                    "bio": "Técnico electricista con experiencia residencial.",
+                    "yearsExperience": 5,
+                    "maxRadiusKm": 15,
+                    "baseCityId": "1",
+                    "baseLocation": {
+                      "lat": 14.0723,
+                      "lng": -87.1921
+                    },
+                    "skills": [
+                      {
+                        "categoryId": "1",
+                        "level": 4,
+                        "yearsExperience": 5
+                      }
+                    ]
+                  }
+                },
+                "perfilMinimo": {
+                  "summary": "Campos obligatorios",
+                  "value": {
+                    "maxRadiusKm": 25,
+                    "baseCityId": "1",
+                    "baseLocation": {
+                      "lat": 14.0723,
+                      "lng": -87.1921
+                    },
+                    "skills": [
+                      {
+                        "categoryId": "1",
+                        "level": 1
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/WorkerProfile"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Ciudad inexistente (GEO_CITY_NOT_FOUND)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Alguna categoría no existe o no está activa (WORKER_SKILLS_INVALID)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/marketplace/workers/me/availability": {
+      "patch": {
+        "tags": [
+          "Marketplace"
+        ],
+        "operationId": "updateMyWorkerAvailability",
+        "summary": "Cambiar mi disponibilidad",
+        "description": "Activar requiere identidad aprobada y no bloqueada, perfil completo,\nonboardingCompleted y ubicación base. Desactivar solo requiere un\nperfil existente y autenticación, incluso si KYC no está aprobado.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkerAvailabilityRequest"
+              },
+              "examples": {
+                "activar": {
+                  "summary": "Activar disponibilidad",
+                  "value": {
+                    "available": true
+                  }
+                },
+                "desactivar": {
+                  "summary": "Desactivar disponibilidad",
+                  "value": {
+                    "available": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "$ref": "#/components/responses/WorkerProfile"
+          },
+          "400": {
+            "$ref": "#/components/responses/ValidationError"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Identidad no verificada o bloqueada (WORKER_IDENTITY_NOT_VERIFIED)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/WorkerNotFound"
+          },
+          "422": {
+            "description": "Perfil incompleto (WORKER_ONBOARDING_INCOMPLETE)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "Category": {
+        "type": "object",
+        "required": [
+          "id",
+          "parentId",
+          "code",
+          "name",
+          "active"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "1"
+          },
+          "parentId": {
+            "type": "string",
+            "nullable": true,
+            "example": null
+          },
+          "code": {
+            "type": "string",
+            "example": "ELECTRICIDAD"
+          },
+          "name": {
+            "type": "string",
+            "example": "Electricidad"
+          },
+          "active": {
+            "type": "boolean",
+            "example": true
+          }
+        }
+      },
+      "WorkerLocation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "lat",
+          "lng"
+        ],
+        "properties": {
+          "lat": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90,
+            "example": 14.0723
+          },
+          "lng": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180,
+            "example": -87.1921
+          }
+        }
+      },
+      "WorkerSkillRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "categoryId",
+          "level"
+        ],
+        "properties": {
+          "categoryId": {
+            "$ref": "#/components/schemas/PositiveId"
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "example": 4
+          },
+          "yearsExperience": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 60,
+            "example": 5
+          }
+        }
+      },
+      "WorkerProfileRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "maxRadiusKm",
+          "baseCityId",
+          "baseLocation",
+          "skills"
+        ],
+        "properties": {
+          "bio": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 1000,
+            "example": "Técnico electricista con experiencia residencial."
+          },
+          "yearsExperience": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 60,
+            "example": 5
+          },
+          "maxRadiusKm": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 50,
+            "multipleOf": 0.01,
+            "example": 15
+          },
+          "baseCityId": {
+            "$ref": "#/components/schemas/PositiveId"
+          },
+          "baseLocation": {
+            "$ref": "#/components/schemas/WorkerLocation"
+          },
+          "skills": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Los valores de categoryId no pueden repetirse.",
+            "items": {
+              "$ref": "#/components/schemas/WorkerSkillRequest"
+            }
+          }
+        }
+      },
+      "WorkerAvailabilityRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "example": true
+          }
+        }
+      },
+      "PositiveId": {
+        "type": "string",
+        "pattern": "^[1-9][0-9]*$",
+        "description": "Identificador decimal positivo de 64 bits, serializado como string.",
+        "example": "1"
+      },
+      "WorkerSkill": {
+        "type": "object",
+        "required": [
+          "categoryId",
+          "level",
+          "yearsExperience"
+        ],
+        "properties": {
+          "categoryId": {
+            "type": "string",
+            "example": "1"
+          },
+          "level": {
+            "type": "integer",
+            "example": 4
+          },
+          "yearsExperience": {
+            "type": "integer",
+            "nullable": true,
+            "example": 5
+          }
+        }
+      },
+      "WorkerProfile": {
+        "type": "object",
+        "required": [
+          "bio",
+          "yearsExperience",
+          "available",
+          "onboardingCompleted",
+          "maxRadiusKm",
+          "baseCityId",
+          "hasBaseLocation",
+          "skills"
+        ],
+        "properties": {
+          "bio": {
+            "type": "string",
+            "nullable": true
+          },
+          "yearsExperience": {
+            "type": "integer",
+            "nullable": true
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "onboardingCompleted": {
+            "type": "boolean"
+          },
+          "maxRadiusKm": {
+            "type": "number"
+          },
+          "baseCityId": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasBaseLocation": {
+            "type": "boolean"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkerSkill"
+            }
+          }
+        },
+        "example": {
+          "bio": "Técnico electricista con experiencia residencial.",
+          "yearsExperience": 5,
+          "available": false,
+          "onboardingCompleted": true,
+          "maxRadiusKm": 15,
+          "baseCityId": "1",
+          "hasBaseLocation": true,
+          "skills": [
+            {
+              "categoryId": "1",
+              "level": 4,
+              "yearsExperience": 5
+            }
+          ]
+        }
+      },
+      "ApiError": {
+        "type": "object",
+        "required": [
+          "statusCode",
+          "code",
+          "message",
+          "path",
+          "timestamp",
+          "requestId"
+        ],
+        "properties": {
+          "statusCode": {
+            "type": "integer",
+            "example": 404
+          },
+          "code": {
+            "type": "string",
+            "example": "WORKER_PROFILE_NOT_FOUND"
+          },
+          "message": {
+            "type": "string",
+            "example": "Worker profile not found."
+          },
+          "details": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "field",
+                "issue"
+              ],
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "issue": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "path": {
+            "type": "string",
+            "example": "/api/v1/marketplace/workers/me"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requestId": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "responses": {
+      "WorkerProfile": {
+        "description": "Perfil actual del técnico",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/WorkerProfile"
+            }
+          }
+        }
+      },
+      "ValidationError": {
+        "description": "Datos inválidos (VALIDATION_ERROR)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Token ausente o inválido (AUTH_UNAUTHORIZED)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "WorkerNotFound": {
+        "description": "Perfil inexistente (WORKER_PROFILE_NOT_FOUND)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      },
+      "InternalError": {
+        "description": "Error interno (INTERNAL_SERVER_ERROR)",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      }
+    }
+  }
+}

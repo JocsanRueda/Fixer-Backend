@@ -52,8 +52,8 @@ export class KycDocumentsRepository {
     });
   }
 
-  async isVerified(userId: string): Promise<boolean> {
-    const document = await this.prisma.documents.findFirst({
+  async isVerified(userId: string, tx: Prisma.TransactionClient = this.prisma): Promise<boolean> {
+    const document = await tx.documents.findFirst({
       where: {
         userId,
         isUniqueValid: true,
@@ -63,7 +63,7 @@ export class KycDocumentsRepository {
       select: { numberHash: true },
     });
     if (!document) return false;
-    const blocked = await this.prisma.blockedDocuments.findUnique({
+    const blocked = await tx.blockedDocuments.findUnique({
       where: { numberHash: document.numberHash },
       select: { id: true },
     });
