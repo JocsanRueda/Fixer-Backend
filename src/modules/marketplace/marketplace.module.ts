@@ -1,9 +1,19 @@
-import { Module } from "@nestjs/common";
+import { forwardRef, Module } from "@nestjs/common";
+import { StorageModule } from "../../storage/storage.module.js";
+import { GeoModule } from "../geo/geo.module.js";
+import { AuthModule } from "../iam/auth/auth.module.js";
+import { KycModule } from "../kyc/kyc.module.js";
+import { WalletModule } from "../wallet/wallet.module.js";
+import { JobsController } from "./jobs.controller.js";
+import { JobsRepository } from "./jobs.repository.js";
+import { JobsService } from "./jobs.service.js";
 import { MarketplaceRepository } from "./marketplace.repository.js";
 import { MarketplaceService } from "./marketplace.service.js";
 
 @Module({
-  providers: [MarketplaceRepository, MarketplaceService],
+  imports: [AuthModule, StorageModule, forwardRef(() => GeoModule), KycModule, WalletModule],
+  controllers: [JobsController],
+  providers: [MarketplaceRepository, MarketplaceService, JobsRepository, JobsService],
   exports: [MarketplaceService],
 })
 export class MarketplaceModule {}

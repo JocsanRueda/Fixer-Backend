@@ -1,4 +1,5 @@
 import { INestApplication, Logger, UnauthorizedException, ValidationPipe } from "@nestjs/common";
+import { ConfigModule } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -68,7 +69,9 @@ describe("Geo HTTP endpoints", () => {
 
   describe("GeoModule", () => {
     it("resolves its repository and Marketplace dependency", async () => {
-      const module = await Test.createTestingModule({ imports: [CoreModule, GeoModule] })
+      const module = await Test.createTestingModule({
+        imports: [ConfigModule.forRoot({ isGlobal: true }), CoreModule, GeoModule],
+      })
         .overrideProvider(PrismaService)
         .useValue({})
         .overrideProvider(RedisService)

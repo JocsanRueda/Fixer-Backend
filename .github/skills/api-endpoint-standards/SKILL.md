@@ -63,3 +63,8 @@ Todas las respuestas `4xx` y `5xx` deben seguir esta estructura uniforme:
 - `requestId`: propaga `x-request-id` entrante o genera uno por solicitud.
 - Prohibido exponer stack traces, consultas SQL o errores crudos de Prisma/AWS al cliente.
 - Define y reutiliza códigos, mensajes y estados HTTP de errores en el archivo de constantes del dominio, siguiendo `KYC_ERRORS` en `src/modules/kyc/kyc.const.ts`. En Marketplace usa `src/modules/marketplace/marketplace.constant.ts`; lanza `new ApiException(...MARKETPLACE_ERRORS.PROFILE_NOT_FOUND)` en lugar de literales en línea.
+
+## Learnings
+
+- Para errores internos conocidos, como un catálogo faltante, usa un código de dominio estable y registra únicamente el código seguro y el `requestId`; por ejemplo, `JOB_MEDIA_CATALOG_NOT_CONFIGURED`. La respuesta `5xx` debe seguir siendo genérica: no registres ni expongas excepciones crudas, datos personales, credenciales o URLs firmadas.
+- Reutiliza el filtro global y verifica con pruebas tanto el código seguro y la correlación en el log como la respuesta sanitizada; no captures errores para convertirlos silenciosamente en resultados exitosos.

@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import type { Prisma } from "../../generated/prisma/client.js";
 import { ApiException } from "../../core/http/api-exception.js";
 import { CreateAddressDto } from "./dto/create-address.dto.js";
 import { UpdateAddressDto } from "./dto/update-address.dto.js";
@@ -80,9 +81,12 @@ export class GeoService {
     await this.geoRepository.deleteOwnedAddress(userId, parseGeoId(addressId));
   }
 
-  async getOwnedAddressForJob(userId: string, addressId: string) {
+  async getOwnedAddressForJob(userId: string, addressId: string, tx?: Prisma.TransactionClient) {
     const id = parseGeoId(addressId);
-    const address = await this.geoRepository.findOwnedAddressForJob(userId, id);
+    if (tx) await this.geoRepository.lockAddress(id, tx);
+    const address = tx
+      ? await this.geoRepository.findOwnedAddressForJob(userId, id, tx)
+      : await this.geoRepository.findOwnedAddressForJob(userId, id);
     if (!address) throw new ApiException(...GEO_ERRORS.ADDRESS_NOT_FOUND);
     if (
       address.lat === null ||

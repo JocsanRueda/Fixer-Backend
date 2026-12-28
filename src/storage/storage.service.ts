@@ -20,6 +20,9 @@ import {
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { KYC_CONTENT_TYPES, KYC_FILE_KINDS, KYC_MAX_SIZE_BYTES } from "./kyc-storage.constants.js";
 import type { KycContentType, KycFileKind, StorageProviderCode } from "./kyc-storage.constants.js";
+import { ApiException } from "../core/http/api-exception.js";
+import { MARKETPLACE_ERRORS } from "../modules/marketplace/marketplace.constant.js";
+import { JOB_MEDIA, type JobUpload } from "./marketplace-storage.constants.js";
 
 const extensions: Record<KycContentType, string> = {
   "image/jpeg": "jpg",
@@ -49,6 +52,89 @@ export class StorageService {
     } else {
       this.logger.debug("S3 Storage initialized with configured storage endpoint");
     }
+  }
+
+  private jobExtension(file: JobUpload): string {
+    if (!Object.hasOwn(JOB_MEDIA, file.mediaType)) {
+      throw new ApiException(...MARKETPLACE_ERRORS.JOB_ATTACHMENT_INVALID);
+    }
+    const config = JOB_MEDIA[file.mediaType];
+    const extensions: Readonly<Record<string, string>> = config.types;
+    const extension = Object.hasOwn(extensions, file.mimeType)
+      ? extensions[file.mimeType]
+      : undefined;
+    if (
+      !extension ||
+      !Number.isSafeInteger(file.sizeBytes) ||
+      file.sizeBytes < 1 ||
+      file.sizeBytes > config.maxBytes
+    ) {
+      throw new ApiException(...MARKETPLACE_ERRORS.JOB_ATTACHMENT_INVALID);
+    }
+    return extension;
+  }
+
+  async createJobUploadUrl(userId: string, file: JobUpload) {
+    const extension = this.jobExtension(file);
+    if (!isUUID(userId)) throw new ApiException(...MARKETPLACE_ERRORS.JOB_ATTACHMENT_INVALID);
+    const storageKey = `jobs/${userId}/${randomUUID()}.${extension}`;
+    const expiresInSeconds = this.configService.getOrThrow<number>("STORAGE_UPLOAD_TTL_SECONDS");
+    const command = new PutObjectCommand({
+      Bucket: this.configService.getOrThrow<string>("STORAGE_BUCKET"),
+      Key: storageKey,
+      ContentType: file.mimeType,
+      ContentLength: file.sizeBytes,
+    });
+    try {
+      const uploadUrl = await getSignedUrl(this.s3ClientProvider.getClient(), command, {
+        expiresIn: expiresInSeconds,
+        signableHeaders: new Set(["content-type", "content-length"]),
+      });
+      return { storageKey, uploadUrl, expiresInSeconds, providerCode: this.providerCode() };
+    } catch {
+      throw new InternalServerErrorException("Storage operation failed");
+    }
+  }
+
+  async verifyJobUploadedObject(userId: string, file: JobUpload & { storageKey: string }) {
+    const extension = this.jobExtension(file);
+    const prefix = `jobs/${userId}/`;
+    const filename = file.storageKey.startsWith(prefix) ? file.storageKey.slice(prefix.length) : "";
+    if (
+      !isUUID(userId) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.[a-z0-9]+$/.test(
+        filename,
+      ) ||
+      !filename.endsWith(`.${extension}`)
+    ) {
+      throw new ApiException(...MARKETPLACE_ERRORS.JOB_ATTACHMENT_INVALID);
+    }
+    let object;
+    try {
+      object = await this.s3ClientProvider.getClient().send(
+        new HeadObjectCommand({
+          Bucket: this.configService.getOrThrow<string>("STORAGE_BUCKET"),
+          Key: file.storageKey,
+        }),
+      );
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "$metadata" in error &&
+        typeof error.$metadata === "object" &&
+        error.$metadata !== null &&
+        "httpStatusCode" in error.$metadata &&
+        error.$metadata.httpStatusCode === 404
+      ) {
+        throw new ApiException(...MARKETPLACE_ERRORS.JOB_ATTACHMENT_NOT_UPLOADED);
+      }
+      throw new InternalServerErrorException("Storage operation failed");
+    }
+    if (object.ContentType !== file.mimeType || object.ContentLength !== file.sizeBytes) {
+      throw new ApiException(...MARKETPLACE_ERRORS.JOB_ATTACHMENT_INVALID);
+    }
+    return { ...file, providerCode: this.providerCode() };
   }
 
   async createKycUploadUrl(userId: string, file: KycUpload) {
@@ -149,6 +235,10 @@ export class StorageService {
   }
 
   async createKycViewUrl(objectKey: string, providerCode: string) {
+    return this.createPrivateViewUrl(objectKey, providerCode);
+  }
+
+  async createPrivateViewUrl(objectKey: string, providerCode: string) {
     if (providerCode !== this.providerCode()) {
       throw new InternalServerErrorException("Storage provider is not configured");
     }

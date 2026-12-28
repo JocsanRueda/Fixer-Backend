@@ -12,6 +12,13 @@ export class KycStorageRepository {
     });
   }
 
+  findProviderById(id: number) {
+    return this.prisma.storageProviders.findUnique({
+      where: { id },
+      select: { id: true, code: true },
+    });
+  }
+
   async findFile(id: string) {
     const fileId = BigInt(id);
 

@@ -22,6 +22,12 @@ export class KycStorageService {
     return provider;
   }
 
+  async resolveStorageProviderById(id: number): Promise<{ id: number; code: string }> {
+    const provider = await this.repository.findProviderById(id);
+    if (!provider) throw new InternalServerErrorException("Storage provider is not configured");
+    return provider;
+  }
+
   async createViewUrl(id: string) {
     const file = await this.repository.findFile(id);
     if (!file) {
