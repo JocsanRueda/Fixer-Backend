@@ -92,7 +92,15 @@ describe("jobs HTTP", () => {
       .expect(201);
   });
 
-  it.each([undefined, "0", "-1", "1.001", "10000000000"])(
+  it.each(["0.01", "150.00"])("accepts positive budget %s", async (suggestedBudget) => {
+    await request(app.getHttpServer())
+      .post("/api/v1/marketplace/jobs")
+      .set("Authorization", "Bearer client")
+      .send({ ...body, suggestedBudget })
+      .expect(201);
+  });
+
+  it.each([undefined, "0", "0.00", "-1", "1.001", "10000000000"])(
     "rejects invalid budget %s",
     async (suggestedBudget) => {
       await request(app.getHttpServer())

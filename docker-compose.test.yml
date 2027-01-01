@@ -9,7 +9,10 @@ services:
     ports:
       - "127.0.0.1:5433:5432"
     volumes:
-      - ./test/db/init:/docker-entrypoint-initdb.d:ro
+      - ./test/db/init/20-extensions.sql:/docker-entrypoint-initdb.d/20-extensions.sql:ro
+      - ./test/db/init/21-schema.sql:/docker-entrypoint-initdb.d/21-schema.sql:ro
+      - ./test/db/init/22-extra-dbs.sql:/docker-entrypoint-initdb.d/22-extra-dbs.sql:ro
+      - ./db/migrations/001_jobs_suggested_budget_positive.sql:/docker-entrypoint-initdb.d/23-jobs-suggested-budget-positive.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U fixer_test -d fixer_test"]
       interval: 3s
