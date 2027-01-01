@@ -4397,3 +4397,13 @@ ALTER TABLE wallet.transaction_types ENABLE ROW LEVEL SECURITY;
 -- PostgreSQL database dump complete
 --
 
+CREATE TABLE IF NOT EXISTS core.schema_migrations (
+    version text PRIMARY KEY,
+    checksum text,
+    applied_at timestamptz NOT NULL DEFAULT now()
+);
+
+INSERT INTO core.schema_migrations (version, checksum)
+VALUES ('000_baseline', NULL)
+ON CONFLICT (version) DO NOTHING;
+
