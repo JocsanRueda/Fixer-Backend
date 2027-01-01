@@ -105,6 +105,7 @@ jobs:
         env:
           PGPASSWORD: fixer_test_password
         run: |
+          pnpm prisma:generate
           pnpm prisma db seed
           psql -h 127.0.0.1 -p 5433 -U fixer_test -d fixer_test -v ON_ERROR_STOP=1 -f test/db/seed-test-only.sql
       - run: pnpm test:integration
