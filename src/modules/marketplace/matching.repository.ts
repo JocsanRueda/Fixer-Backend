@@ -48,6 +48,7 @@ export class MatchingRepository {
       where: {
         id,
         jobStatuses: { code: JOB_STATUS.OPEN },
+        suggestedBudget: { gt: 0 },
         OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
       },
       select: {

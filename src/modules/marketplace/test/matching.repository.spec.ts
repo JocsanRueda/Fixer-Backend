@@ -21,6 +21,7 @@ describe("MatchingRepository", () => {
         where: {
           id: "job",
           jobStatuses: { code: "OPEN" },
+          suggestedBudget: { gt: 0 },
           OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
         },
       }),

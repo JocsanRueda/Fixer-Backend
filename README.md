@@ -51,7 +51,9 @@ Build, typecheck, and the standard test commands generate the client
 automatically. The application connects at startup and fails if `DATABASE_URL`
 is missing or the database is unreachable. The existing database must already
 contain the schemas, constraints, PostGIS extension and triggers represented by
-the Prisma schema; this repository does not provide migrations for them.
+the Prisma schema. There is no migration runner or baseline; incremental SQL
+changes live in `db/migrations` and are applied manually (see
+[Database changes](#database-changes)).
 `PrismaService` is provided once by the global `CoreModule`; import its class
 from `src/core/prisma/prisma.service.ts` when injecting it.
 
@@ -79,6 +81,54 @@ GEO_INTEGRATION_DATABASE_URL='postgresql://LOCAL_USER@127.0.0.1:5432/geo_integra
 GEO_INTEGRATION_APPROVED=local-docker \
 pnpm exec vitest run src/modules/geo/test/geo.postgis.integration.spec.ts
 ```
+
+## Database changes
+
+### 001: job budgets must be positive
+
+`marketplace.jobs.suggested_budget` must be greater than zero. The API already
+rejects other values; `001` tightens the database check from `>= 0` to `> 0`.
+Matching and the nearby feed skip non-positive jobs, so the application can be
+deployed before the migration. Run the scripts with `psql` over a direct or
+session-pooler connection, as the table owner. Running anything against a real
+database requires explicit approval.
+
+1. Deploy the application.
+2. Back up the database and list the affected jobs (read-only):
+
+   ```bash
+   psql "$DIRECT_URL" -f db/remediation/001_inventory_non_positive_budgets.sql
+   ```
+
+3. If there are rows, agree a positive amount for **each** job with its owner.
+   Copy `db/remediation/001_fix_non_positive_budgets.sql` outside the repository,
+   fill in `budget_fixes`, run the copy and keep its output. It changes nothing
+   unless the list matches the affected jobs exactly. Open, unexpired jobs
+   become visible to matching and the feed once fixed. If no amount can be
+   agreed, stop: deleting jobs is not covered and needs its own approval.
+4. Apply the check. It locks `marketplace.jobs` briefly, and aborts without
+   changes if invalid rows remain or the lock is not obtained within 5 seconds
+   (safe to retry):
+
+   ```bash
+   psql "$DIRECT_URL" -f db/migrations/001_jobs_suggested_budget_positive.sql
+   ```
+
+5. Verify that the definition reads `suggested_budget > 0`:
+
+   ```bash
+   psql "$DIRECT_URL" -c "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = 'marketplace.jobs'::regclass AND conname = 'jobs_suggested_budget_check'"
+   ```
+
+To roll back, run `db/rollback/001_jobs_suggested_budget_positive.sql`. It
+restores `>= 0` and does not revert remediated amounts. Rolling back the
+application does not require it.
+
+The local test database applies the migration when it is first created. Recreate
+an existing one with `docker compose -f docker-compose.test.yml down -v` and
+`up -d --wait` (this deletes its data), then seed it again; or run the migration
+on it with `docker exec -i fixer-postgres-test psql -U fixer_test -d fixer_test <
+db/migrations/001_jobs_suggested_budget_positive.sql`.
 
 ## Worker profile
 

@@ -81,6 +81,7 @@ export class NearbyJobsRepository {
       FROM marketplace.jobs j
       INNER JOIN marketplace.job_statuses s ON s.id = j.status_id
       WHERE s.code = ${JOB_STATUS.OPEN}
+        AND j.suggested_budget > 0
         AND (j.expires_at IS NULL OR j.expires_at > ${now})
         AND j.customer_id <> ${userId}::uuid
         AND j.category_id = ANY(${categoryIds.map(String)}::bigint[])
