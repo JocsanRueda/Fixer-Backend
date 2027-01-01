@@ -78,7 +78,6 @@ export class NearbyJobsService {
     const [policy] = policies;
     const promo = worker.completedJobs + worker.activeAssignmentsCount < policy.promoJobs;
     const rate = promo ? policy.promoRate : policy.baseRate;
-    const waived = promo && policy.promoRate.isZero();
 
     const labels = await this.geo.getPublicZoneLabelByAddressIds(
       jobs.map((job) => job.addressId.toString()),
@@ -111,7 +110,7 @@ export class NearbyJobsService {
           distanceKm: Math.round(distances.get(addressId)! / 100) / 10,
           zoneLabel: labels[addressId] ?? null,
           attachmentCount: job._count.jobAttachments,
-          canBid: waived || (await isSolvent(fee, job.currencies.iso)),
+          canBid: await isSolvent(fee, job.currencies.iso),
           estimatedFee: fee.toFixed(2),
         };
       }),

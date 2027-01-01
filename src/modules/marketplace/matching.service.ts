@@ -61,13 +61,11 @@ export class MatchingService {
         return {
           worker,
           fee: promo ? promoFee : baseFee,
-          waived: promo && policy.promoRate.isZero(),
         };
       });
 
     const groups = new Map<string, { fee: typeof baseFee; userIds: string[] }>();
     for (const candidate of eligible) {
-      if (candidate.waived) continue;
       const key = candidate.fee.toFixed(2);
       const group = groups.get(key) ?? { fee: candidate.fee, userIds: [] };
       group.userIds.push(candidate.worker.workerId);
@@ -78,9 +76,9 @@ export class MatchingService {
         this.wallet.filterSolventUserIds(userIds, fee, job.currencies.iso),
       ),
     );
-    const solvent = new Set(solventGroups.flatMap((group) => [...group]));
+    const eligibleWallets = new Set(solventGroups.flatMap((group) => [...group]));
     return eligible
-      .filter(({ worker, waived }) => waived || solvent.has(worker.workerId))
+      .filter(({ worker }) => eligibleWallets.has(worker.workerId))
       .map(({ worker, fee }) => ({
         workerId: worker.workerId,
         distanceKm: worker.distanceKm,

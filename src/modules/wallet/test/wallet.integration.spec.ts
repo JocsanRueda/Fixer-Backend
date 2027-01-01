@@ -96,6 +96,24 @@ describe.skipIf(!databaseUrl)("wallet commission PostgreSQL integration", () => 
     return { balance: balance.rows[0].balance, entries: entries.rows };
   }
 
+  async function waitForWalletAccountLock() {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      const result = await pool.query<{ waiting: boolean }>(`
+        SELECT EXISTS (
+          SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database()
+            AND pid <> pg_backend_pid()
+            AND wait_event_type = 'Lock'
+            AND query LIKE '%FROM wallet.accounts%'
+        ) AS waiting
+      `);
+      if (result.rows[0]?.waiting) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error("Commission did not wait for the wallet account lock");
+  }
+
   it("serializes concurrent debits and preserves the trigger balance", async () => {
     const { userId, accountId } = await fundedAccount();
     const results = await Promise.all(
@@ -194,6 +212,75 @@ describe.skipIf(!databaseUrl)("wallet commission PostgreSQL integration", () => 
       balanceAfter: new Prisma.Decimal("100"),
     });
     expect(await state(accountId)).toEqual({ balance: "100.00", entries: [] });
+  });
+
+  it.each([
+    ["SUSPENDED", 2],
+    ["CLOSED", 3],
+  ])("rejects a zero fee when the account is %s", async (_status, statusId) => {
+    const { userId, accountId } = await fundedAccount();
+    await pool.query("UPDATE wallet.accounts SET status_id = $1 WHERE id = $2", [
+      statusId,
+      accountId,
+    ]);
+    await expect(
+      service.chargeCommission({
+        userId,
+        assignmentId: randomUUID(),
+        amount: new Prisma.Decimal("0"),
+        idempotencyKey: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ status: 422, code: "WALLET_ACCOUNT_INACTIVE" });
+    expect(await state(accountId)).toEqual({ balance: "100.00", entries: [] });
+  });
+
+  it("rejects a zero fee when the requested-currency account is absent", async () => {
+    const { userId, accountId } = await fundedAccount();
+    await expect(
+      service.chargeCommission({
+        userId,
+        assignmentId: randomUUID(),
+        amount: new Prisma.Decimal("0"),
+        currencyIso: "USD",
+        idempotencyKey: randomUUID(),
+      }),
+    ).rejects.toMatchObject({ status: 404, code: "WALLET_ACCOUNT_NOT_FOUND" });
+    expect(await state(accountId)).toEqual({ balance: "100.00", entries: [] });
+  });
+
+  it("revalidates account status after waiting for a concurrent state change", async () => {
+    const { userId, accountId } = await fundedAccount();
+    const blocker = await pool.connect();
+    let transactionOpen = false;
+    try {
+      await blocker.query("BEGIN");
+      transactionOpen = true;
+      await blocker.query("SELECT id FROM wallet.accounts WHERE id = $1 FOR UPDATE", [accountId]);
+      const charge = service
+        .chargeCommission({
+          userId,
+          assignmentId: randomUUID(),
+          amount: new Prisma.Decimal("0"),
+          idempotencyKey: randomUUID(),
+        })
+        .then(
+          (value) => ({ value }),
+          (error: unknown) => ({ error }),
+        );
+
+      await waitForWalletAccountLock();
+      await blocker.query("UPDATE wallet.accounts SET status_id = 2 WHERE id = $1", [accountId]);
+      await blocker.query("COMMIT");
+      transactionOpen = false;
+
+      await expect(charge).resolves.toMatchObject({
+        error: { status: 422, code: "WALLET_ACCOUNT_INACTIVE" },
+      });
+      expect(await state(accountId)).toEqual({ balance: "100.00", entries: [] });
+    } finally {
+      if (transactionOpen) await blocker.query("ROLLBACK");
+      blocker.release();
+    }
   });
 
   it("rolls back the ledger and balance when assignment insertion fails later", async () => {

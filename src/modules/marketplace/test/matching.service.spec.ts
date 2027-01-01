@@ -62,18 +62,39 @@ describe("MatchingService", () => {
   });
 
   it("filters blocked and insolvent workers and reserves promo slots for active assignments", async () => {
+    wallet.filterSolventUserIds.mockResolvedValue(new Set(["promo", "anti-leak"]));
     await expect(service.findCandidates("job")).resolves.toEqual([
       { workerId: "promo", distanceKm: 4.3, feeAmount: "0.00" },
       { workerId: "anti-leak", distanceKm: 4.4, feeAmount: "10.01" },
     ]);
     expect(kyc.filterApprovedUserIds).toHaveBeenCalledOnce();
-    expect(wallet.filterSolventUserIds).toHaveBeenCalledOnce();
+    expect(wallet.filterSolventUserIds).toHaveBeenCalledTimes(2);
+    expect(wallet.filterSolventUserIds).toHaveBeenCalledWith(
+      ["promo"],
+      new Prisma.Decimal("0.00"),
+      "HNL",
+    );
     expect(wallet.filterSolventUserIds).toHaveBeenCalledWith(
       ["anti-leak", "insolvent"],
       new Prisma.Decimal("10.01"),
       "HNL",
     );
     expect(repository.findNearbyWorkers).toHaveBeenCalledWith("customer", 1n, 14.1, -87.2);
+  });
+
+  it("excludes promo workers whose requested-currency wallet is absent or inactive", async () => {
+    wallet.filterSolventUserIds.mockImplementation(
+      async (ids: string[]) => new Set(ids.filter((id) => id === "anti-leak")),
+    );
+
+    await expect(service.findCandidates("job")).resolves.toEqual([
+      { workerId: "anti-leak", distanceKm: 4.4, feeAmount: "10.01" },
+    ]);
+    expect(wallet.filterSolventUserIds).toHaveBeenCalledWith(
+      ["promo"],
+      new Prisma.Decimal("0.00"),
+      "HNL",
+    );
   });
 
   it("returns no candidates for a closed, expired or missing job", async () => {
@@ -150,12 +171,12 @@ describe("MatchingService", () => {
     repository.findActivePolicies.mockResolvedValue([
       { ...policy, baseRate: new Prisma.Decimal("0.0001") },
     ]);
-    wallet.filterSolventUserIds.mockResolvedValue(new Set());
+    wallet.filterSolventUserIds.mockResolvedValue(new Set(["promo"]));
     await expect(service.findCandidates("job")).resolves.toEqual([
       { workerId: "promo", distanceKm: 4.3, feeAmount: "0.00" },
     ]);
     expect(wallet.filterSolventUserIds).toHaveBeenCalledWith(
-      ["anti-leak", "insolvent"],
+      ["promo", "anti-leak", "insolvent"],
       new Prisma.Decimal("0.00"),
       "HNL",
     );

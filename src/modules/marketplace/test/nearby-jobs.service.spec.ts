@@ -136,7 +136,7 @@ describe("NearbyJobsService", () => {
     expect(wallet.hasSufficientBalance).toHaveBeenCalledTimes(1);
   });
 
-  it("waives the fee during the promotion, counting active assignments", async () => {
+  it("requires a wallet for a free promotion while counting active assignments", async () => {
     repository.findWorker.mockResolvedValue({
       ...worker,
       completedJobs: 1,
@@ -144,8 +144,13 @@ describe("NearbyJobsService", () => {
     });
     wallet.hasSufficientBalance.mockResolvedValue(false);
     await expect(service.list(userId, {})).resolves.toMatchObject({
-      items: [{ canBid: true, estimatedFee: "0.00" }],
+      items: [{ canBid: false, estimatedFee: "0.00" }],
     });
+    expect(wallet.hasSufficientBalance).toHaveBeenCalledWith(
+      userId,
+      new Prisma.Decimal("0"),
+      "HNL",
+    );
 
     repository.findWorker.mockResolvedValue({
       ...worker,

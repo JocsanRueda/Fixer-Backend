@@ -134,8 +134,9 @@ CREATE TRIGGER trg_wallet_ledger_immutable BEFORE DELETE OR UPDATE ON wallet.led
   FOR EACH ROW EXECUTE FUNCTION core.trg_fn_prevent_mutation();
 
 INSERT INTO core.currencies (id, iso, name, symbol, minor_unit)
-  VALUES (1, 'HNL', 'Lempira', 'L', 2);
-INSERT INTO wallet.account_statuses VALUES (1, 'ACTIVE', 'Active');
+  VALUES (1, 'HNL', 'Lempira', 'L', 2), (2, 'USD', 'US Dollar', '$', 2);
+INSERT INTO wallet.account_statuses
+  VALUES (1, 'ACTIVE', 'Active'), (2, 'SUSPENDED', 'Suspended'), (3, 'CLOSED', 'Closed');
 INSERT INTO wallet.transaction_directions VALUES (1, 'CREDIT', 'Credit'), (2, 'DEBIT', 'Debit');
 INSERT INTO wallet.transaction_types VALUES (1, 'TOPUP', 'Topup'), (2, 'COMMISSION_DEBIT', 'Commission');
 INSERT INTO wallet.reference_types VALUES (1, 'ASSIGNMENT', 'Assignment');

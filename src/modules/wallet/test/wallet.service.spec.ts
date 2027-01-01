@@ -420,6 +420,13 @@ describe("WalletService", () => {
         where: { userId: dto.userId, currencies: { iso: "USD" } },
         select: { balance: true, accountStatuses: { select: { code: true } } },
       });
+      tx.accounts.findFirst.mockResolvedValueOnce({
+        balance: new Prisma.Decimal("0"),
+        accountStatuses: { code: "ACTIVE" },
+      });
+      await expect(
+        service.hasSufficientBalance(dto.userId, new Prisma.Decimal("0"), "HNL"),
+      ).resolves.toBe(true);
       for (const result of [
         null,
         { balance: new Prisma.Decimal("100"), accountStatuses: { code: "SUSPENDED" } },
@@ -453,6 +460,21 @@ describe("WalletService", () => {
       expect(tx.accounts.findMany).toHaveBeenLastCalledWith(
         expect.objectContaining({ where: expect.objectContaining({ currencies: { iso: "USD" } }) }),
       );
+
+      tx.accounts.findMany.mockResolvedValueOnce([{ userId: "free-promo" }]);
+      const zeroFee = new Prisma.Decimal("0.00");
+      await expect(service.filterSolventUserIds(["free-promo"], zeroFee, "HNL")).resolves.toEqual(
+        new Set(["free-promo"]),
+      );
+      expect(tx.accounts.findMany).toHaveBeenLastCalledWith({
+        where: {
+          userId: { in: ["free-promo"] },
+          currencies: { iso: "HNL" },
+          accountStatuses: { code: "ACTIVE" },
+          balance: { gte: zeroFee },
+        },
+        select: { userId: true },
+      });
     });
 
     it("returns an empty solvent set without querying an empty batch", async () => {
@@ -470,6 +492,31 @@ describe("WalletService", () => {
         reason: "ZERO_FEE_EXEMPT",
         balanceAfter: new Prisma.Decimal("100"),
       });
+      expect(tx.ledgerEntries.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["SUSPENDED", 2],
+      ["CLOSED", 3],
+    ])("rejects a zero-fee charge for a %s account", async (_status, statusId) => {
+      tx.$queryRaw.mockResolvedValueOnce([
+        { id: account.id, statusId, balance: new Prisma.Decimal("0") },
+      ]);
+      await expect(
+        service.chargeCommission({ ...commission, amount: new Prisma.Decimal("0.00") }),
+      ).rejects.toMatchObject({ code: "WALLET_ACCOUNT_INACTIVE" });
+      expect(tx.ledgerEntries.create).not.toHaveBeenCalled();
+    });
+
+    it("rejects a zero-fee charge when the requested-currency account is absent", async () => {
+      tx.$queryRaw.mockResolvedValueOnce([]);
+      await expect(
+        service.chargeCommission({
+          ...commission,
+          amount: new Prisma.Decimal("0.00"),
+          currencyIso: "USD",
+        }),
+      ).rejects.toMatchObject({ code: "WALLET_ACCOUNT_NOT_FOUND" });
       expect(tx.ledgerEntries.create).not.toHaveBeenCalled();
     });
 
