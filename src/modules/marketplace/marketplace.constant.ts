@@ -10,6 +10,7 @@ export const ACTIVE_ASSIGNMENT_STATUSES = [
   "PAUSED_FOR_DAY",
 ] as const;
 export const MATCHING_LIMIT = 200;
+export const MAX_WORKER_RADIUS_KM = 50;
 
 export const JOB_PATTERNS = {
   ID: /^[1-9]\d{0,18}$/,

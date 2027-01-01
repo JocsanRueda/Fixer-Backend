@@ -10,6 +10,8 @@ import { JwtAuthGuard } from "../../iam/auth/jwt-auth.guard.js";
 import { RolesGuard } from "../../iam/auth/roles.guard.js";
 import { JobsController } from "../jobs.controller.js";
 import { JobsService } from "../jobs.service.js";
+import { KycVerifiedGuard } from "../../kyc/kyc-verified.guard.js";
+import { NearbyJobsService } from "../nearby-jobs.service.js";
 import { MARKETPLACE_ERRORS } from "../marketplace.constant.js";
 
 const userId = "c3299a7f-d335-4f34-9631-000000000001";
@@ -35,8 +37,14 @@ describe("jobs HTTP", () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [JobsController],
-      providers: [{ provide: JobsService, useValue: jobs }, RolesGuard],
+      providers: [
+        { provide: JobsService, useValue: jobs },
+        { provide: NearbyJobsService, useValue: {} },
+        RolesGuard,
+      ],
     })
+      .overrideGuard(KycVerifiedGuard)
+      .useValue({ canActivate: () => true })
       .overrideGuard(JwtAuthGuard)
       .useValue({
         canActivate(context: { switchToHttp: () => { getRequest: () => AuthenticatedRequest } }) {

@@ -130,6 +130,16 @@ JOBS_INTEGRATION_APPROVED=local-docker \
 pnpm exec vitest run src/modules/marketplace/test/jobs.integration.spec.ts
 ```
 
+### Nearby jobs for workers
+
+`GET /api/v1/marketplace/jobs/nearby` requires a JWT and a verified identity. It
+accepts `limit` and `cursor` and lists open, unexpired jobs from other users that
+match the worker's skills and radius (at most 50 km), newest first. It returns
+only the zone label and a distance rounded to 100 m, never the address or
+coordinates. `estimatedFee` and `canBid` are informative: jobs are not hidden
+when the wallet cannot cover the fee. A worker without completed onboarding or a
+base location receives `422 WORKER_ONBOARDING_INCOMPLETE`.
+
 ### Internal matching
 
 `MatchingService.findCandidates(jobId)` is exported by `MarketplaceModule` and
