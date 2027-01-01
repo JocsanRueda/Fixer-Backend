@@ -53,6 +53,17 @@ describe.skipIf(!databaseUrl || !approved)("positive job budget integration", ()
         VALUES (${id}::uuid, ${`PB${tag}${index}`}, 'test-hash-not-used', ${userStatus.id}::smallint)
       `;
     }
+    const activeWalletStatus = await tx.accountStatuses.findUniqueOrThrow({
+      where: { code: "ACTIVE" },
+    });
+    await tx.accounts.create({
+      data: {
+        id: randomUUID(),
+        userId: workerId,
+        currencyId: currency.id,
+        statusId: activeWalletStatus.id,
+      },
+    });
     const category = await tx.categories.create({
       data: { code: `pb_${tag}`, name: `Positive budget ${tag}` },
     });

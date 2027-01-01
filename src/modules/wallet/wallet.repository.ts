@@ -184,15 +184,15 @@ export class WalletRepository {
     if (!currency) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
     const account = await this.lockAccount(input.userId, currency.id, tx);
     if (!account) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
-    if (input.amount.isZero()) {
-      return { debited: false, reason: "ZERO_FEE_EXEMPT", balanceAfter: account.balance };
-    }
-
     const active = await tx.accountStatuses.findUniqueOrThrow({
       where: { code: WALLET_ACCOUNT_STATUSES.ACTIVE },
       select: { id: true },
     });
     if (account.statusId !== active.id) throw new ApiException(...WALLET_ERRORS.ACCOUNT_INACTIVE);
+    if (input.amount.isZero()) {
+      return { debited: false, reason: "ZERO_FEE_EXEMPT", balanceAfter: account.balance };
+    }
+
     const direction = await tx.transactionDirections.findUniqueOrThrow({
       where: { code: WALLET_TRANSACTION_DIRECTIONS.DEBIT },
       select: { id: true },
