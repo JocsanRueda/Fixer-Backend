@@ -140,23 +140,32 @@ Results are a snapshot, not an assignment or a reservation; eligibility and
 commission must be revalidated atomically when assigning a job. A missing
 worker counter raises an explicit error rather than granting a promotion.
 
-The matching PostGIS test needs a disposable, empty local Docker database. It
-creates its minimal fixture schema inside a transaction and rolls it back. The
-test checks the actual spatial query and its GiST plan with sequential scans
-disabled; this verifies index availability, not the production planner's choice.
+The matching PostGIS integration test runs against the real `fixer_test` schema
+from `docker-compose.test.yml` (port `5433`) inside a transaction that always
+rolls back. It validates radius, skill, status, expiry, and trigger behavior,
+and asserts that PostgreSQL chooses `idx_marketplace_workers_base_location_gist`
+without disabling sequential scans (using 1,500 same-category noise workers
+outside the 50 km radius plus `ANALYZE`).
 
 ```bash
-docker run --rm --name fixer-matching-postgis -p 127.0.0.1:55432:5432 \
-  -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=fixer_matching_test \
-  postgis/postgis:16-3.4
+docker compose -f docker-compose.test.yml up -d --wait
+
+LOCAL_DB="postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/fixer_test"
+DATABASE_URL="$LOCAL_DB" DIRECT_URL="$LOCAL_DB" \
+  DNI_HASH_PEPPER="<local-test-pepper-min-16-chars>" \
+  SEED_ADMIN_PASSWORD="<local-admin-password-min-12>" \
+  SEED_WORKER_PASSWORD="<local-worker-password-min-12>" \
+  pnpm prisma db seed
+
+docker exec -i fixer-postgres-test psql -U fixer_test -d fixer_test -v ON_ERROR_STOP=1 < test/db/seed-test-only.sql
 ```
 
-Once PostgreSQL is ready, run in another terminal:
+Then run the test (or the full integration suite with `pnpm test:integration` using `.env.test.local`):
 
 ```bash
-MATCHING_INTEGRATION_DATABASE_URL='postgresql://postgres@127.0.0.1:55432/fixer_matching_test' \
+MATCHING_INTEGRATION_DATABASE_URL="postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/fixer_test" \
 MATCHING_INTEGRATION_APPROVED=local-docker \
-pnpm exec vitest run src/modules/marketplace/test/matching.postgis.integration.spec.ts
+pnpm exec vitest run --config ./vitest.config.integration.ts src/modules/marketplace/test/matching.postgis.integration.spec.ts
 ```
 
 ## Wallet
