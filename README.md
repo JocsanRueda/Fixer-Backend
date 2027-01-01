@@ -197,8 +197,43 @@ has no public endpoint. It returns nearby eligible worker IDs, distances and
 estimated commission amounts, without coordinates or balances. It considers
 at most the 200 nearest spatial candidates before KYC and wallet filtering.
 Results are a snapshot, not an assignment or a reservation; eligibility and
-commission must be revalidated atomically when assigning a job. A missing
-worker counter raises an explicit error rather than granting a promotion.
+commission must be revalidated atomically when assigning a job.
+
+#### Missing worker counters
+
+A worker without a `marketplace.worker_counters` row is never assumed to have
+zero completed jobs, so no promotion is granted:
+
+- Matching excludes only that worker (without replacing it beyond the 200
+  limit) and logs one error per call,
+  `{ code: "WORKER_COUNTER_MISSING", excludedCount }`, without worker or job
+  data. Alert on that code; this repository does not configure alerting.
+- The nearby feed of that worker fails with `500 WORKER_COUNTER_MISSING`
+  whenever it has jobs to price. An empty page is returned normally.
+
+The counter is created by `trg_workers_init_counter` when a worker is inserted,
+so it can be missing for rows that predate the trigger, were loaded with it
+disabled, or whose counter was deleted. Completions made meanwhile are not
+counted: the increment trigger only updates existing rows.
+
+1. Diagnose with the read-only inventory, as the table owner. It also shows
+   whether the initialization trigger exists (no row means missing; `D` in
+   `tgenabled` means disabled). Restoring the trigger is a separate, authorized
+   schema change.
+
+   ```bash
+   psql "$DIRECT_URL" -f db/remediation/002_inventory_missing_worker_counters.sql
+   ```
+
+2. Agree the real `completed_jobs` of each worker with the data owner.
+   `completed_assignments` is only a lower bound if history was migrated or
+   removed, so do not default to zero.
+3. With explicit authorization, back up the database, copy
+   `db/remediation/002_fix_missing_worker_counters.sql` outside the repository,
+   fill in `counter_fixes`, run the copy and keep its output. It only inserts
+   missing counters, and aborts if a value is below the completed assignments.
+   It briefly blocks assignment writes.
+4. Run the inventory again to confirm the repaired workers are gone.
 
 The matching PostGIS integration test runs against the real `fixer_test` schema
 from `docker-compose.test.yml` (port `5433`) inside a transaction that always

@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { ApiException } from "../../core/http/api-exception.js";
 import { GeoService } from "../geo/geo.service.js";
 import { KycDocumentsService } from "../kyc/kyc-documents.service.js";
@@ -9,6 +9,8 @@ import type { MatchingCandidate } from "./types/matching.type.js";
 
 @Injectable()
 export class MatchingService {
+  private readonly logger = new Logger(MatchingService.name);
+
   constructor(
     private readonly repository: MatchingRepository,
     private readonly geo: GeoService,
@@ -37,12 +39,18 @@ export class MatchingService {
     );
     if (!workers.length) return [];
 
-    const countedWorkers = workers.map((worker) => {
-      if (worker.completedJobs === null) {
-        throw new ApiException(...MARKETPLACE_ERRORS.WORKER_COUNTER_MISSING);
-      }
-      return { ...worker, completedJobs: worker.completedJobs };
-    });
+    const countedWorkers = workers.flatMap(({ completedJobs, ...worker }) =>
+      completedJobs === null ? [] : [{ ...worker, completedJobs }],
+    );
+    const excludedCount = workers.length - countedWorkers.length;
+    if (excludedCount) {
+      this.logger.error({
+        code: MARKETPLACE_ERRORS.WORKER_COUNTER_MISSING[1],
+        excludedCount,
+      });
+    }
+    if (!countedWorkers.length) return [];
+
     const approved = await this.kyc.filterApprovedUserIds(
       countedWorkers.map((worker) => worker.workerId),
     );
