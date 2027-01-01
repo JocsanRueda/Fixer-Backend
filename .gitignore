@@ -25,7 +25,7 @@ lerna-debug.log*
 /.nyc_output
 
 # Scripts
-/scripts
+/scripts/dev-with-emulator.sh
 
 # IDEs and editors
 /.idea
