@@ -102,6 +102,57 @@ export class JobResponseDto {
   attachments!: JobAttachmentResponseDto[];
 }
 
+class NearbyJobCategoryDto extends JobCategoryDto {
+  @ApiProperty()
+  id!: string;
+}
+
+export class NearbyJobDto {
+  @ApiProperty()
+  jobId!: string;
+
+  @ApiProperty()
+  title!: string;
+
+  @ApiProperty()
+  description!: string;
+
+  @ApiProperty({ type: NearbyJobCategoryDto })
+  category!: NearbyJobCategoryDto;
+
+  @ApiProperty({ example: "150.00" })
+  suggestedBudget!: string;
+
+  @ApiProperty({ enum: [JOB_CURRENCY] })
+  currencyIso!: string;
+
+  @ApiProperty({ type: Date, nullable: true })
+  expiresAt!: Date | null;
+
+  @ApiProperty({ example: 1.3, description: "Approximate distance, rounded to 100 m" })
+  distanceKm!: number;
+
+  @ApiProperty({ type: JobZoneLabelDto, nullable: true })
+  zoneLabel!: JobZoneLabelDto | null;
+
+  @ApiProperty()
+  attachmentCount!: number;
+
+  @ApiProperty({ description: "Whether the wallet covers the estimated fee" })
+  canBid!: boolean;
+
+  @ApiProperty({ example: "15.00" })
+  estimatedFee!: string;
+}
+
+export class NearbyJobsPageDto {
+  @ApiProperty({ type: [NearbyJobDto] })
+  items!: NearbyJobDto[];
+
+  @ApiProperty({ type: String, nullable: true })
+  nextCursor!: string | null;
+}
+
 export class JobsPageDto {
   @ApiProperty({ type: [JobResponseDto] })
   items!: JobResponseDto[];

@@ -102,12 +102,7 @@ export class CreateJobDto {
   attachments!: JobAttachmentDto[];
 }
 
-export class JobListQueryDto {
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  status?: string;
-
+export class NearbyJobsQueryDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
@@ -124,4 +119,11 @@ export class JobListQueryDto {
   @Min(1)
   @Max(JOB_LIMITS.MAX_PAGE_SIZE)
   limit?: number;
+}
+
+export class JobListQueryDto extends NearbyJobsQueryDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  status?: string;
 }

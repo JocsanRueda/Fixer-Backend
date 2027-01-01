@@ -1,0 +1,327 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Fixer Marketplace - Trabajos cercanos",
+    "version": "1.0.0",
+    "description": "Primera página y paginación de GET /marketplace/jobs/nearby.\n\n1. Ejecuta POST /auth/login con un técnico verificado y copia accessToken (dura 15 minutos).\n2. Pulsa Authorize y pega el token.\n3. Primera página: ejecuta /marketplace/jobs/nearby con limit=1 y sin cursor.\n4. Paginación: copia nextCursor en el parámetro cursor y vuelve a ejecutar. nextCursor=null indica la última página.\n\nPara ver la paginación necesitas al menos dos trabajos abiertos, de otro usuario, dentro de tu radio y tus oficios."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:{port}/api/v1",
+      "description": "Servidor local",
+      "variables": {
+        "port": {
+          "default": "3000",
+          "description": "Valor de PORT en .env"
+        }
+      }
+    }
+  ],
+  "tags": [
+    {
+      "name": "Auth"
+    },
+    {
+      "name": "Marketplace"
+    }
+  ],
+  "paths": {
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "login",
+        "summary": "Obtener el token para las pruebas",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "email",
+                  "password"
+                ],
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "password": {
+                    "type": "string",
+                    "format": "password"
+                  }
+                }
+              },
+              "example": {
+                "email": "worker-1@seed.fixer.hn",
+                "password": "<SEED_WORKER_PASSWORD>"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Tokens emitidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accessToken": {
+                      "type": "string"
+                    },
+                    "refreshToken": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
+    "/marketplace/jobs/nearby": {
+      "get": {
+        "tags": [
+          "Marketplace"
+        ],
+        "operationId": "listNearbyJobs",
+        "summary": "Listar trabajos cercanos (primera página y paginación)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "example": 1
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "description": "Omitir en la primera página. Después, usar el nextCursor recibido.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trabajos abiertos, del más reciente al más antiguo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NearbyJobsPage"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "jobId": "6a5af9c8-5338-4831-bfaa-5bc49b515a87",
+                      "title": "Reparar fuga",
+                      "description": "Fuga bajo el lavamanos",
+                      "category": {
+                        "id": "1",
+                        "code": "PLUMBING",
+                        "name": "Fontanería"
+                      },
+                      "suggestedBudget": "150.00",
+                      "currencyIso": "HNL",
+                      "expiresAt": null,
+                      "distanceKm": 1.3,
+                      "zoneLabel": {
+                        "zone": "Centro",
+                        "neighborhood": null,
+                        "city": "Tegucigalpa"
+                      },
+                      "attachmentCount": 0,
+                      "canBid": true,
+                      "estimatedFee": "15.00"
+                    }
+                  ],
+                  "nextCursor": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "400 parámetros o cursor inválidos; 401 sin autenticación; 403 identidad no verificada; 422 WORKER_ONBOARDING_INCOMPLETE",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ApiError"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "NearbyJobsPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NearbyJob"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          }
+        }
+      },
+      "NearbyJob": {
+        "type": "object",
+        "required": [
+          "jobId",
+          "title",
+          "description",
+          "category",
+          "suggestedBudget",
+          "currencyIso",
+          "expiresAt",
+          "distanceKm",
+          "zoneLabel",
+          "attachmentCount",
+          "canBid",
+          "estimatedFee"
+        ],
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          },
+          "suggestedBudget": {
+            "type": "string"
+          },
+          "currencyIso": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "distanceKm": {
+            "type": "number"
+          },
+          "zoneLabel": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "zone": {
+                "type": "string",
+                "nullable": true
+              },
+              "neighborhood": {
+                "type": "string",
+                "nullable": true
+              },
+              "city": {
+                "type": "string"
+              }
+            }
+          },
+          "attachmentCount": {
+            "type": "integer"
+          },
+          "canBid": {
+            "type": "boolean"
+          },
+          "estimatedFee": {
+            "type": "string"
+          }
+        }
+      },
+      "ApiError": {
+        "type": "object",
+        "properties": {
+          "statusCode": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "requestId": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

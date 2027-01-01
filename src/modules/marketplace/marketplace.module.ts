@@ -11,6 +11,8 @@ import { MarketplaceRepository } from "./marketplace.repository.js";
 import { MarketplaceService } from "./marketplace.service.js";
 import { MatchingRepository } from "./matching.repository.js";
 import { MatchingService } from "./matching.service.js";
+import { NearbyJobsRepository } from "./nearby-jobs.repository.js";
+import { NearbyJobsService } from "./nearby-jobs.service.js";
 
 @Module({
   imports: [AuthModule, StorageModule, forwardRef(() => GeoModule), KycModule, WalletModule],
@@ -22,6 +24,8 @@ import { MatchingService } from "./matching.service.js";
     JobsService,
     MatchingRepository,
     MatchingService,
+    NearbyJobsRepository,
+    NearbyJobsService,
   ],
   exports: [MarketplaceService, MatchingService],
 })
