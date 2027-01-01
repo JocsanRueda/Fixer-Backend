@@ -1,0 +1,1 @@
+CREATE DATABASE wallet_integration_test;

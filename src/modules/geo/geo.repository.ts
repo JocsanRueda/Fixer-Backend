@@ -17,6 +17,15 @@ export class GeoRepository {
     private readonly marketplace: MarketplaceService,
   ) {}
 
+  async findAddressCoordinates(addressId: bigint) {
+    const [address] = await this.prisma.$queryRaw<{ lat: number; lng: number }[]>`
+      SELECT ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng
+      FROM geo.addresses
+      WHERE id = ${addressId} AND location IS NOT NULL
+    `;
+    return address ?? null;
+  }
+
   async createOwnedAddress(
     userId: string,
     data: Prisma.addressesUncheckedCreateInput & { cityId: bigint; zoneId: bigint | null },

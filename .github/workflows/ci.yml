@@ -47,3 +47,64 @@ jobs:
         with:
           node-version: 22
       - run: pnpm audit --audit-level high
+
+  integration:
+    name: CI integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgis/postgis:17-3.4
+        env:
+          POSTGRES_USER: fixer_test
+          POSTGRES_PASSWORD: fixer_test_password
+          POSTGRES_DB: fixer_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd="pg_isready -h 127.0.0.1 -U fixer_test -d fixer_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      DATABASE_URL: postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/fixer_test
+      DIRECT_URL: postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/fixer_test
+      TEST_DATABASE_URL: postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/fixer_test
+      GEO_INTEGRATION_DATABASE_URL: postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/fixer_test
+      GEO_INTEGRATION_APPROVED: local-docker
+      JOBS_INTEGRATION_DATABASE_URL: postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/fixer_test
+      JOBS_INTEGRATION_APPROVED: local-docker
+      MATCHING_INTEGRATION_DATABASE_URL: postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/fixer_test
+      MATCHING_INTEGRATION_APPROVED: local-docker
+      WALLET_TOPUP_TEST_DATABASE_URL: postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/fixer_test
+      WALLET_TOPUP_INTEGRATION_APPROVED: shared-development
+      WALLET_TEST_DATABASE_URL: postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/wallet_integration_test
+      DNI_HASH_PEPPER: ci-test-pepper-0123456789abcdef
+      SEED_ADMIN_PASSWORD: CiAdmin#2027TestPassword
+      SEED_WORKER_PASSWORD: CiWorker#2027TestPassword
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12.5.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Initialize local PostGIS schema
+        env:
+          PGPASSWORD: fixer_test_password
+        run: |
+          psql -h 127.0.0.1 -p 5433 -U fixer_test -d fixer_test -v ON_ERROR_STOP=1 -f test/db/init/20-extensions.sql
+          psql -h 127.0.0.1 -p 5433 -U fixer_test -d fixer_test -v ON_ERROR_STOP=1 -f test/db/init/21-schema.sql
+          psql -h 127.0.0.1 -p 5433 -U fixer_test -d fixer_test -v ON_ERROR_STOP=1 -f test/db/init/22-extra-dbs.sql
+      - name: Seed catalog and test-only fixtures
+        env:
+          PGPASSWORD: fixer_test_password
+        run: |
+          pnpm prisma db seed
+          psql -h 127.0.0.1 -p 5433 -U fixer_test -d fixer_test -v ON_ERROR_STOP=1 -f test/db/seed-test-only.sql
+      - run: pnpm test:integration

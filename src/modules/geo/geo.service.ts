@@ -14,6 +14,15 @@ export type { NearbyAddressDistance, PublicZoneLabel } from "./types/geo.type.js
 export class GeoService {
   constructor(private readonly geoRepository: GeoRepository) {}
 
+  async getAddressCoordinates(addressId: string): Promise<{ lat: number; lng: number }> {
+    const coordinates = await this.geoRepository.findAddressCoordinates(parseGeoId(addressId));
+    if (!coordinates) throw new ApiException(...GEO_ERRORS.ADDRESS_NOT_FOUND);
+    if (!validCoordinates(coordinates.lat, coordinates.lng)) {
+      throw new ApiException(...GEO_ERRORS.COORDINATES_INVALID);
+    }
+    return coordinates;
+  }
+
   async listCities() {
     const cities = await this.geoRepository.findCities();
     return cities.map((city) => ({

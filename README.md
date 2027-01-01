@@ -130,6 +130,35 @@ JOBS_INTEGRATION_APPROVED=local-docker \
 pnpm exec vitest run src/modules/marketplace/test/jobs.integration.spec.ts
 ```
 
+### Internal matching
+
+`MatchingService.findCandidates(jobId)` is exported by `MarketplaceModule` and
+has no public endpoint. It returns nearby eligible worker IDs, distances and
+estimated commission amounts, without coordinates or balances. It considers
+at most the 200 nearest spatial candidates before KYC and wallet filtering.
+Results are a snapshot, not an assignment or a reservation; eligibility and
+commission must be revalidated atomically when assigning a job. A missing
+worker counter raises an explicit error rather than granting a promotion.
+
+The matching PostGIS test needs a disposable, empty local Docker database. It
+creates its minimal fixture schema inside a transaction and rolls it back. The
+test checks the actual spatial query and its GiST plan with sequential scans
+disabled; this verifies index availability, not the production planner's choice.
+
+```bash
+docker run --rm --name fixer-matching-postgis -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=fixer_matching_test \
+  postgis/postgis:16-3.4
+```
+
+Once PostgreSQL is ready, run in another terminal:
+
+```bash
+MATCHING_INTEGRATION_DATABASE_URL='postgresql://postgres@127.0.0.1:55432/fixer_matching_test' \
+MATCHING_INTEGRATION_APPROVED=local-docker \
+pnpm exec vitest run src/modules/marketplace/test/matching.postgis.integration.spec.ts
+```
+
 ## Wallet
 
 Approving KYC creates the user's HNL wallet in the same transaction. Authenticated
