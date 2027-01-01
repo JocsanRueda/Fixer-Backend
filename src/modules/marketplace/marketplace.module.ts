@@ -9,11 +9,20 @@ import { JobsRepository } from "./jobs.repository.js";
 import { JobsService } from "./jobs.service.js";
 import { MarketplaceRepository } from "./marketplace.repository.js";
 import { MarketplaceService } from "./marketplace.service.js";
+import { MatchingRepository } from "./matching.repository.js";
+import { MatchingService } from "./matching.service.js";
 
 @Module({
   imports: [AuthModule, StorageModule, forwardRef(() => GeoModule), KycModule, WalletModule],
   controllers: [JobsController],
-  providers: [MarketplaceRepository, MarketplaceService, JobsRepository, JobsService],
-  exports: [MarketplaceService],
+  providers: [
+    MarketplaceRepository,
+    MarketplaceService,
+    JobsRepository,
+    JobsService,
+    MatchingRepository,
+    MatchingService,
+  ],
+  exports: [MarketplaceService, MatchingService],
 })
 export class MarketplaceModule {}

@@ -82,6 +82,20 @@ describe("GeoService", () => {
     vi.clearAllMocks();
   });
 
+  it("returns valid stored coordinates and rejects missing or invalid locations", async () => {
+    const { prisma, service } = setup();
+    prisma.$queryRaw.mockResolvedValueOnce([{ lat: 14.1, lng: -87.2 }]);
+    await expect(service.getAddressCoordinates("101")).resolves.toEqual({ lat: 14.1, lng: -87.2 });
+    prisma.$queryRaw.mockResolvedValueOnce([]);
+    await expect(service.getAddressCoordinates("101")).rejects.toMatchObject({
+      code: "GEO_ADDRESS_NOT_FOUND",
+    });
+    prisma.$queryRaw.mockResolvedValueOnce([{ lat: 91, lng: -87.2 }]);
+    await expect(service.getAddressCoordinates("101")).rejects.toMatchObject({
+      code: "GEO_COORDINATES_INVALID",
+    });
+  });
+
   it("creates the address and primary link atomically after demoting the previous primary", async () => {
     const { service, tx } = setup();
 

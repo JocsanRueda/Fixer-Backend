@@ -3,6 +3,13 @@ import { HttpStatus } from "@nestjs/common";
 export const JOB_STATUS = { OPEN: "OPEN" } as const;
 export const JOB_CURRENCY = "HNL" as const;
 export const JOB_WORKER_ROLE = "WORKER" as const;
+export const ACTIVE_ASSIGNMENT_STATUSES = [
+  "ASSIGNED",
+  "ON_THE_WAY",
+  "IN_PROGRESS",
+  "PAUSED_FOR_DAY",
+] as const;
+export const MATCHING_LIMIT = 200;
 
 export const JOB_PATTERNS = {
   ID: /^[1-9]\d{0,18}$/,
@@ -53,6 +60,16 @@ export const MARKETPLACE_ERRORS = {
     HttpStatus.INTERNAL_SERVER_ERROR,
     "JOB_CATALOG_NOT_CONFIGURED",
     "Job catalog is not configured",
+  ],
+  COMMISSION_POLICY_INVALID: [
+    HttpStatus.INTERNAL_SERVER_ERROR,
+    "COMMISSION_POLICY_INVALID",
+    "Exactly one valid commission policy must be active.",
+  ],
+  WORKER_COUNTER_MISSING: [
+    HttpStatus.INTERNAL_SERVER_ERROR,
+    "WORKER_COUNTER_MISSING",
+    "A matching worker is missing its completed jobs counter.",
   ],
   JOB_MEDIA_CATALOG_NOT_CONFIGURED: [
     HttpStatus.INTERNAL_SERVER_ERROR,
