@@ -1,3 +1,4 @@
+import { Logger } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "../../../generated/prisma/client.js";
@@ -82,14 +83,42 @@ describe("MatchingService", () => {
     expect(geo.getAddressCoordinates).not.toHaveBeenCalled();
   });
 
-  it("fails explicitly if a worker counter is missing rather than waiving a fee", async () => {
+  it("excludes only the worker without a counter, applies KYC to the rest and alerts", async () => {
+    const alert = vi.spyOn(Logger.prototype, "error").mockImplementation(() => {});
     repository.findNearbyWorkers.mockResolvedValue([
-      { workerId: "worker", distanceKm: 1, completedJobs: null, activeAssignmentsCount: 0 },
+      { workerId: "uncounted", distanceKm: 1, completedJobs: null, activeAssignmentsCount: 0 },
+      { workerId: "promo", distanceKm: 4.3, completedJobs: 4, activeAssignmentsCount: 0 },
+      { workerId: "blocked", distanceKm: 4.5, completedJobs: 0, activeAssignmentsCount: 0 },
+      { workerId: "insolvent", distanceKm: 4.6, completedJobs: 5, activeAssignmentsCount: 0 },
     ]);
-    await expect(service.findCandidates("job")).rejects.toMatchObject({
-      code: "WORKER_COUNTER_MISSING",
+    kyc.filterApprovedUserIds.mockResolvedValue(new Set(["uncounted", "promo", "insolvent"]));
+    wallet.filterSolventUserIds.mockImplementation(async (ids: string[]) => {
+      return new Set(ids.filter((id) => id !== "insolvent"));
     });
+
+    await expect(service.findCandidates("job")).resolves.toEqual([
+      { workerId: "promo", distanceKm: 4.3, feeAmount: "0.00" },
+    ]);
+    expect(kyc.filterApprovedUserIds).toHaveBeenCalledWith(["promo", "blocked", "insolvent"]);
+    expect(wallet.filterSolventUserIds).toHaveBeenCalledWith(
+      ["insolvent"],
+      new Prisma.Decimal("10.01"),
+      "HNL",
+    );
+    expect(alert.mock.calls).toEqual([[{ code: "WORKER_COUNTER_MISSING", excludedCount: 1 }]]);
+  });
+
+  it("returns nothing without KYC or wallet calls when no worker has a counter", async () => {
+    const alert = vi.spyOn(Logger.prototype, "error").mockImplementation(() => {});
+    repository.findNearbyWorkers.mockResolvedValue([
+      { workerId: "first", distanceKm: 1, completedJobs: null, activeAssignmentsCount: 0 },
+      { workerId: "second", distanceKm: 2, completedJobs: null, activeAssignmentsCount: 1 },
+    ]);
+
+    await expect(service.findCandidates("job")).resolves.toEqual([]);
     expect(kyc.filterApprovedUserIds).not.toHaveBeenCalled();
+    expect(wallet.filterSolventUserIds).not.toHaveBeenCalled();
+    expect(alert.mock.calls).toEqual([[{ code: "WORKER_COUNTER_MISSING", excludedCount: 2 }]]);
   });
 
   it.each([[[]], [[policy, policy]]])("rejects policy cardinality %o", async (policies) => {

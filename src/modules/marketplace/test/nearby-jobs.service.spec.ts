@@ -157,6 +157,16 @@ describe("NearbyJobsService", () => {
     });
   });
 
+  it("fails explicitly for a worker without a counter instead of granting a promo", async () => {
+    repository.findWorker.mockResolvedValue({ ...worker, completedJobs: null });
+    await expect(service.list(userId, {})).rejects.toMatchObject({
+      code: "WORKER_COUNTER_MISSING",
+      status: 500,
+    });
+    expect(wallet.calculateCommissionAmount).not.toHaveBeenCalled();
+    expect(wallet.hasSufficientBalance).not.toHaveBeenCalled();
+  });
+
   it("returns a cursor for the last item of a full page", async () => {
     repository.findJobs.mockResolvedValue([job(), job("6a5af9c8-5338-4831-bfaa-5bc49b515a88")]);
     const result = await service.list(userId, { limit: 1 });
