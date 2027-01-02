@@ -10,6 +10,7 @@ import { RolesGuard } from "../../iam/auth/roles.guard.js";
 import { KycVerifiedGuard } from "../../kyc/kyc-verified.guard.js";
 import { OffersController } from "../offers.controller.js";
 import { OfferService } from "../offer.service.js";
+import { AcceptOfferService } from "../accept-offer.service.js";
 
 describe("offers HTTP", () => {
   let app: INestApplication;
@@ -20,12 +21,17 @@ describe("offers HTTP", () => {
     withdraw: vi.fn(),
     reject: vi.fn(),
   };
+  const acceptance = { accept: vi.fn() };
   let kycAllowed = true;
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [OffersController],
-      providers: [{ provide: OfferService, useValue: offers }, RolesGuard],
+      providers: [
+        { provide: OfferService, useValue: offers },
+        { provide: AcceptOfferService, useValue: acceptance },
+        RolesGuard,
+      ],
     })
       .overrideGuard(JwtAuthGuard)
       .useValue({
@@ -72,6 +78,28 @@ describe("offers HTTP", () => {
       .post("/api/v1/marketplace/jobs/job/offers")
       .set("Authorization", "Bearer worker")
       .send({ price: "-1", etaMinutes: 0 })
+      .expect(400);
+  });
+
+  it("exposes authenticated, non-cacheable offer acceptance with validated UUIDs", async () => {
+    const jobId = "30000000-0000-4000-8000-000000000001";
+    const offerId = "30000000-0000-4000-8000-000000000002";
+    acceptance.accept.mockResolvedValue({ id: "assignment", agreedPrice: "100.00" });
+    const url = `/api/v1/marketplace/jobs/${jobId}/offers/${offerId}/accept`;
+    await request(app.getHttpServer()).post(url).expect(401);
+    const response = await request(app.getHttpServer())
+      .post(url)
+      .set("Authorization", "Bearer client")
+      .expect(201);
+    expect(response.headers["cache-control"]).toContain("no-store");
+    expect(acceptance.accept).toHaveBeenCalledWith(
+      "10000000-0000-4000-8000-000000000001",
+      jobId,
+      offerId,
+    );
+    await request(app.getHttpServer())
+      .post(`/api/v1/marketplace/jobs/invalid/offers/${offerId}/accept`)
+      .set("Authorization", "Bearer client")
       .expect(400);
   });
 

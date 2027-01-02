@@ -19,6 +19,7 @@ import { OffersController } from "./offers.controller.js";
 import { OffersGateway } from "./offers.gateway.js";
 import { OfferRepository } from "./offer.repository.js";
 import { OfferService } from "./offer.service.js";
+import { AcceptOfferService } from "./accept-offer.service.js";
 
 @Module({
   imports: [AuthModule, StorageModule, forwardRef(() => GeoModule), KycModule, WalletModule],
@@ -36,6 +37,7 @@ import { OfferService } from "./offer.service.js";
     JobExpirationService,
     OfferRepository,
     OfferService,
+    AcceptOfferService,
     OffersGateway,
   ],
   exports: [MarketplaceService, MatchingService],

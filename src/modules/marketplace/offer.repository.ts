@@ -32,6 +32,69 @@ export class OfferRepository {
     await tx.$queryRaw`SELECT id FROM marketplace.jobs WHERE id = ${jobId}::uuid FOR UPDATE`;
   }
 
+  async lockJobOffers(jobId: string, tx: Prisma.TransactionClient) {
+    await tx.$queryRaw`
+      SELECT id FROM marketplace.offers WHERE job_id = ${jobId}::uuid ORDER BY id ASC FOR UPDATE
+    `;
+  }
+
+  async lockWorkerCounter(workerId: string, tx: Prisma.TransactionClient) {
+    await tx.$queryRaw`
+      SELECT worker_id FROM marketplace.worker_counters WHERE worker_id = ${workerId}::uuid FOR UPDATE
+    `;
+  }
+
+  findAcceptancePolicies(now: Date, tx: Prisma.TransactionClient) {
+    return tx.commissionPolicies.findMany({
+      where: {
+        active: true,
+        validFrom: { lte: now },
+        OR: [{ validTo: null }, { validTo: { gt: now } }],
+      },
+      select: { id: true, baseRate: true, promoRate: true, promoJobs: true },
+      take: 2,
+    });
+  }
+
+  findActiveJobOffers(jobId: string, tx: Prisma.TransactionClient) {
+    return tx.offers.findMany({
+      where: { jobId, isActive: true, offerStatuses: { code: "PENDING" } },
+      select: { id: true, workerId: true },
+    });
+  }
+
+  async assignOffer(
+    assignment: Prisma.assignmentsUncheckedCreateInput,
+    acceptedStatusId: number,
+    rejectedStatusId: number,
+    jobStatusId: number,
+    tx: Prisma.TransactionClient,
+  ) {
+    await tx.assignments.create({ data: assignment });
+    await tx.offers.updateMany({
+      where: {
+        jobId: assignment.jobId,
+        id: { not: assignment.offerId },
+        isActive: true,
+        offerStatuses: { code: "PENDING" },
+      },
+      data: { statusId: rejectedStatusId, isActive: false },
+    });
+    await tx.offers.update({
+      where: { id: assignment.offerId },
+      data: { statusId: acceptedStatusId, isActive: false },
+    });
+    await tx.jobs.update({ where: { id: assignment.jobId }, data: { statusId: jobStatusId } });
+  }
+
+  findAssignmentStatus(code: string, tx: Prisma.TransactionClient) {
+    return tx.assignmentStatuses.findUnique({ where: { code }, select: { id: true } });
+  }
+
+  findJobStatus(code: string, tx: Prisma.TransactionClient) {
+    return tx.jobStatuses.findUnique({ where: { code }, select: { id: true } });
+  }
+
   findJob(jobId: string, tx: Prisma.TransactionClient = this.prisma) {
     return tx.jobs.findUnique({
       where: { id: jobId },
