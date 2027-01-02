@@ -218,7 +218,8 @@ set `MARKETPLACE_JOB_EXPIRATION_INTERVAL_SECONDS` to change the frequency
 multiple application instances therefore converge on the same state.
 Matching and nearby listings continue to enforce `expiresAt` as a defensive
 filter. Deployments must ensure the `EXPIRED` job-status catalog entry exists;
-the seed includes it and is not run automatically.
+the seed includes it and is not run automatically. A missing `OPEN` or `EXPIRED`
+entry is reported as the reason for `JOB_EXPIRATION_FAILED`.
 
 The rollback integration test requires an isolated, pre-seeded local Docker
 database with the existing schema and catalogs:

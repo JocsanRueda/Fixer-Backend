@@ -1,7 +1,9 @@
 import { Logger } from "@nestjs/common";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { Prisma } from "../../../generated/prisma/client.js";
 import { JobExpirationRepository } from "../job-expiration.repository.js";
 import { JobExpirationService } from "../job-expiration.service.js";
+import { MARKETPLACE_INTERNAL_ERRORS } from "../marketplace.constant.js";
 
 describe("JobExpirationService", () => {
   const repository = {
@@ -52,6 +54,32 @@ describe("JobExpirationService", () => {
     repository.expireOpenJobs.mockRejectedValue(new Error("database details"));
 
     await expect(service.run()).resolves.toBe(0);
-    expect(error).toHaveBeenCalledWith(expect.objectContaining({ code: "JOB_EXPIRATION_FAILED" }));
+    expect(error).toHaveBeenCalledWith({ code: "JOB_EXPIRATION_FAILED" });
+  });
+
+  it("reports a missing job status catalog without leaking other error details", async () => {
+    const error = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+    repository.expireOpenJobs.mockRejectedValue(
+      new Error(MARKETPLACE_INTERNAL_ERRORS.JOB_EXPIRATION_CATALOG_MISSING),
+    );
+
+    await expect(service.run()).resolves.toBe(0);
+    expect(error).toHaveBeenCalledWith({
+      code: "JOB_EXPIRATION_FAILED",
+      reason: MARKETPLACE_INTERNAL_ERRORS.JOB_EXPIRATION_CATALOG_MISSING,
+    });
+  });
+
+  it("logs a Prisma error code without exposing database details", async () => {
+    const error = vi.spyOn(Logger.prototype, "error").mockImplementation(() => undefined);
+    repository.expireOpenJobs.mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError("sensitive database details", {
+        code: "P2021",
+        clientVersion: "test",
+      }),
+    );
+
+    await expect(service.run()).resolves.toBe(0);
+    expect(error).toHaveBeenCalledWith({ code: "JOB_EXPIRATION_FAILED", prismaCode: "P2021" });
   });
 });
