@@ -7,6 +7,11 @@ import { requestIdMiddleware } from "./core/http/request-id.middleware.js";
 import { validationException } from "./core/http/validation-error.js";
 import { ConfigService } from "@nestjs/config";
 import { paymentWebhookRawBody } from "./modules/wallet/payment-webhook-raw-body.middleware.js";
+import { AuthService } from "./modules/iam/auth/auth.service.js";
+import { RedisService } from "./core/redis/redis.service.js";
+import { RedisIoAdapter } from "./core/websocket/redis-io.adapter.js";
+import { WsExceptionFilter } from "./core/websocket/ws-exception.filter.js";
+import { WS_CORS_ORIGINS_KEY } from "./core/config/env.const.js";
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
@@ -19,7 +24,7 @@ async function bootstrap() {
   });
   app.use(requestIdMiddleware);
   app.use("/api/v1/wallet/webhooks/payment", paymentWebhookRawBody);
-  app.useGlobalFilters(new ApiExceptionFilter());
+  app.useGlobalFilters(new WsExceptionFilter(new ApiExceptionFilter()));
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,
@@ -40,6 +45,14 @@ async function bootstrap() {
   const configService = app.get(ConfigService);
   const nodeEnv = configService.getOrThrow<string>("NODE_ENV");
   const port = configService.getOrThrow<number>("PORT");
+  const redisIoAdapter = new RedisIoAdapter(
+    app,
+    app.get(RedisService),
+    app.get(AuthService),
+    configService.getOrThrow<string[]>(WS_CORS_ORIGINS_KEY),
+  );
+  await redisIoAdapter.connectToRedis();
+  app.useWebSocketAdapter(redisIoAdapter);
 
   if (nodeEnv !== "production") {
     SwaggerModule.setup("api/docs", app, document);

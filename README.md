@@ -592,7 +592,18 @@ $ pnpm run test:e2e
 
 # test coverage
 $ pnpm run test:cov
+
+# integration tests (requires local PostGIS and Redis 7 services)
+$ docker compose -f docker-compose.test.yml up -d
+$ REDIS_TEST_URL=redis://127.0.0.1:6379 pnpm run test:integration
 ```
+
+`REDIS_TEST_URL` defaults to `redis://127.0.0.1:6379`; the integration-test guard
+rejects Redis URLs that do not point to loopback.
+
+Use `@WsGateway()` for every Socket.IO gateway. NestJS does not apply
+`app.useGlobalFilters()` to WebSocket message handlers; this decorator attaches
+the WebSocket error contract to each gateway while leaving the HTTP filter intact.
 
 ## Pull request checks
 

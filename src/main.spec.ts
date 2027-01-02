@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { WS_CORS_ORIGINS_KEY } from "./core/config/env.const.js";
 
 const mocks = vi.hoisted(() => {
   const app = {
@@ -7,6 +8,7 @@ const mocks = vi.hoisted(() => {
     use: vi.fn(),
     useGlobalFilters: vi.fn(),
     useGlobalPipes: vi.fn(),
+    useWebSocketAdapter: vi.fn(),
     get: vi.fn(),
     listen: vi.fn(),
   };
@@ -16,6 +18,7 @@ const mocks = vi.hoisted(() => {
     createDocument: vi.fn(),
     setup: vi.fn(),
     getOrThrow: vi.fn(),
+    connectToRedis: vi.fn(),
   };
 });
 
@@ -28,6 +31,11 @@ vi.mock("@nestjs/swagger", async (importOriginal) => {
   };
 });
 vi.mock("./app.module.js", () => ({ AppModule: class AppModule {}, ObserveInstrument: {} }));
+vi.mock("./core/websocket/redis-io.adapter.js", () => ({
+  RedisIoAdapter: class {
+    connectToRedis = mocks.connectToRedis;
+  },
+}));
 
 describe("bootstrap", () => {
   beforeEach(() => {
@@ -37,13 +45,19 @@ describe("bootstrap", () => {
     mocks.createDocument.mockReturnValue({});
     mocks.app.get.mockReturnValue({ getOrThrow: mocks.getOrThrow });
     mocks.app.listen.mockResolvedValue(undefined);
+    mocks.connectToRedis.mockResolvedValue(undefined);
   });
 
   it.each([
     ["production", false],
     ["development", true],
   ])("configures raw bodies and Swagger for %s", async (nodeEnv, swaggerEnabled) => {
-    mocks.getOrThrow.mockImplementation((key: string) => (key === "NODE_ENV" ? nodeEnv : 3000));
+    mocks.getOrThrow.mockImplementation((key: string) => {
+      if (key === "NODE_ENV") return nodeEnv;
+      if (key === "PORT") return 3000;
+      if (key === WS_CORS_ORIGINS_KEY) return ["http://localhost:3000"];
+      return undefined;
+    });
 
     await import("./main.js");
 
@@ -52,6 +66,8 @@ describe("bootstrap", () => {
       expect.objectContaining({ rawBody: true }),
     );
     expect(mocks.app.listen).toHaveBeenCalledWith(3000, "0.0.0.0");
+    expect(mocks.connectToRedis).toHaveBeenCalledOnce();
+    expect(mocks.app.useWebSocketAdapter).toHaveBeenCalledOnce();
     if (swaggerEnabled) {
       expect(mocks.setup).toHaveBeenCalledWith("api/docs", mocks.app, expect.anything());
     } else {

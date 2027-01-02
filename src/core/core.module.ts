@@ -1,10 +1,11 @@
 import { Global, Module } from "@nestjs/common";
 import { PrismaService } from "./prisma/prisma.service.js";
-import { RedisService } from "./redis/redis.service.js";
+import { RedisModule } from "./redis/redis.module.js";
 
 @Global()
 @Module({
-  providers: [PrismaService, RedisService],
-  exports: [PrismaService, RedisService],
+  imports: [RedisModule],
+  providers: [PrismaService],
+  exports: [PrismaService, RedisModule],
 })
 export class CoreModule {}

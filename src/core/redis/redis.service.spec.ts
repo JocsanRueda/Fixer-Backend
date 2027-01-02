@@ -1,11 +1,15 @@
 import { ConfigService } from "@nestjs/config";
+import { REDIS_URL_KEY } from "../config/env.const.js";
 import { RedisService } from "./redis.service.js";
 
 describe("RedisService", () => {
-  const create = () => new RedisService(new ConfigService({ REDIS_URL: "redis://localhost:6379" }));
+  const redisTestUrl = "redis://localhost:6379";
+  const create = () => new RedisService(new ConfigService({ [REDIS_URL_KEY]: redisTestUrl }));
 
   it("rejects a missing REDIS_URL", () => {
-    expect(() => new RedisService(new ConfigService())).toThrow("REDIS_URL must be configured");
+    expect(() => new RedisService(new ConfigService())).toThrow(
+      `${REDIS_URL_KEY} must be configured`,
+    );
   });
 
   it("pings on init and quits on destroy", async () => {

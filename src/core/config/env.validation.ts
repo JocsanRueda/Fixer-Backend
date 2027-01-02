@@ -4,7 +4,49 @@ import {
   JOB_EXPIRATION_INTERVAL_SECONDS_KEY,
   DEFAULT_WALLET_TOPUP_MAX_AMOUNT,
   WALLET_TOPUP_MAX_AMOUNT_KEY,
+  DEFAULT_RADAR_MIN_UPDATE_INTERVAL_MS,
+  DEFAULT_RADAR_STALE_MS,
+  DEFAULT_RADAR_SWEEP_INTERVAL_MS,
+  RADAR_MIN_UPDATE_INTERVAL_MS_KEY,
+  RADAR_STALE_MS_KEY,
+  RADAR_SWEEP_INTERVAL_MS_KEY,
+  REDIS_URL_ALLOWED_PROTOCOLS,
+  REDIS_URL_KEY,
+  WS_CORS_ALLOWED_PROTOCOLS,
+  WS_CORS_ORIGINS_KEY,
+  WS_CORS_WILDCARD,
 } from "./env.const.js";
+
+const corsOrigins = z
+  .string()
+  .default("")
+  .transform((value) =>
+    value
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+  )
+  .refine(
+    (origins) =>
+      origins.every((origin) => {
+        if (origin === WS_CORS_WILDCARD) return true;
+        try {
+          const url = new URL(origin);
+          return (
+            WS_CORS_ALLOWED_PROTOCOLS.has(url.protocol) &&
+            !url.username &&
+            !url.password &&
+            !url.search &&
+            !url.hash &&
+            (url.pathname === "/" || url.pathname === "") &&
+            (url.origin === origin || `${url.origin}/` === origin)
+          );
+        } catch {
+          return false;
+        }
+      }),
+    { message: `${WS_CORS_ORIGINS_KEY} must contain only HTTP(S) origins.` },
+  );
 
 const envSchema = z
   .object({
@@ -26,12 +68,24 @@ const envSchema = z
           message: "DATABASE_URL must use postgresql: or postgres: and explicitly use port 5432.",
         },
       ),
-    REDIS_URL: z
+    [REDIS_URL_KEY]: z
       .string()
       .url()
-      .refine((value) => value.startsWith("rediss://") || value.startsWith("redis://"), {
-        message: "REDIS_URL must start with rediss:// or redis://.",
+      .refine((value) => REDIS_URL_ALLOWED_PROTOCOLS.has(new URL(value).protocol), {
+        message: `${REDIS_URL_KEY} must use redis:// or rediss://.`,
       }),
+    [WS_CORS_ORIGINS_KEY]: corsOrigins,
+    [RADAR_STALE_MS_KEY]: z.coerce.number().int().positive().default(DEFAULT_RADAR_STALE_MS),
+    [RADAR_SWEEP_INTERVAL_MS_KEY]: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(DEFAULT_RADAR_SWEEP_INTERVAL_MS),
+    [RADAR_MIN_UPDATE_INTERVAL_MS_KEY]: z.coerce
+      .number()
+      .int()
+      .positive()
+      .default(DEFAULT_RADAR_MIN_UPDATE_INTERVAL_MS),
     JWT_SECRET: z.string().trim().min(32),
     JWT_EXPIRES_IN: z.string().default("15m"),
     [WALLET_TOPUP_MAX_AMOUNT_KEY]: z
@@ -64,6 +118,13 @@ const envSchema = z
   })
   .superRefine((config, context) => {
     if (config.NODE_ENV === "production") {
+      if (config[WS_CORS_ORIGINS_KEY].includes(WS_CORS_WILDCARD)) {
+        context.addIssue({
+          code: "custom",
+          path: [WS_CORS_ORIGINS_KEY],
+          message: `${WS_CORS_ORIGINS_KEY} must not contain ${WS_CORS_WILDCARD} in production.`,
+        });
+      }
       if (config.AWS_EMULATOR_ENABLED === "true") {
         context.addIssue({
           code: "custom",
