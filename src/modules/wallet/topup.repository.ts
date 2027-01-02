@@ -6,7 +6,7 @@ import { PrismaService } from "../../core/prisma/prisma.service.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import type { CreateTopupRequestDto } from "./dto/topup-request.dto.js";
 import type { NormalizedPaymentEvent } from "./payment-webhook-adapter.js";
-import { WALLET_ERRORS } from "./wallet.const.js";
+import { WALLET_ERRORS, WALLET_LEDGER_BALANCE_MISSING } from "./wallet.const.js";
 
 const providerNotFound = () =>
   new ApiException(
@@ -201,8 +201,7 @@ export class TopupRepository {
               idempotencyKey: `topup:${hash}`,
             },
           });
-          if (entry.balanceAfter === null)
-            throw new Error("Ledger trigger did not set balance_after");
+          if (entry.balanceAfter === null) throw new Error(WALLET_LEDGER_BALANCE_MISSING);
         }
         await tx.auditLogs.create({
           data: {

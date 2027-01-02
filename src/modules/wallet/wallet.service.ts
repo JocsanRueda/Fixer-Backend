@@ -8,7 +8,12 @@ import {
 import { ApiException } from "../../core/http/api-exception.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import type { AdminTopupDto, LedgerQueryDto } from "./dto/wallet.dto.js";
-import type { ChargeCommissionParams, ChargeCommissionResult } from "./types/wallet.type.js";
+import type {
+  ChargeAdjustmentCommissionParams,
+  ChargeCommissionParams,
+  ChargeCommissionResult,
+  RefundCommissionParams,
+} from "./types/wallet.type.js";
 import {
   WALLET_ACCOUNT_STATUSES,
   WALLET_ERRORS,
@@ -101,6 +106,37 @@ export class WalletService {
       throw new ApiException(...WALLET_ERRORS.INVALID_COMMISSION);
     }
     return this.repository.chargeCommission(params, tx);
+  }
+
+  async chargeAdjustmentCommission(
+    params: ChargeAdjustmentCommissionParams,
+    tx?: WalletTransaction,
+  ): Promise<ChargeCommissionResult> {
+    if (
+      !params.amount.isFinite() ||
+      params.amount.lt(0) ||
+      params.amount.decimalPlaces() > 2 ||
+      typeof params.idempotencyKey !== "string" ||
+      Array.from(params.idempotencyKey).length < 1 ||
+      Array.from(params.idempotencyKey).length > 120
+    ) {
+      throw new ApiException(...WALLET_ERRORS.INVALID_COMMISSION);
+    }
+    return this.repository.chargeAdjustmentCommission(params, tx);
+  }
+
+  async refundCommission(params: RefundCommissionParams, tx?: WalletTransaction) {
+    if (
+      !params.amount.isFinite() ||
+      params.amount.lt(0) ||
+      params.amount.decimalPlaces() > 2 ||
+      typeof params.idempotencyKey !== "string" ||
+      Array.from(params.idempotencyKey).length < 1 ||
+      Array.from(params.idempotencyKey).length > 120
+    ) {
+      throw new ApiException(...WALLET_ERRORS.INVALID_COMMISSION);
+    }
+    return this.repository.refundCommission(params, tx);
   }
 
   private async getAccount(userId: string) {

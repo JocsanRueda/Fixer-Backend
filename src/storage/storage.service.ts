@@ -238,6 +238,44 @@ export class StorageService {
     return this.createPrivateViewUrl(objectKey, providerCode);
   }
 
+  async verifyMarketplaceReceipt(userId: string, objectKey: string) {
+    if (!isUUID(userId)) {
+      throw new ApiException(...MARKETPLACE_ERRORS.RECEIPT_INVALID);
+    }
+    const prefix = `adjustments/${userId}/`;
+    const filename = objectKey.startsWith(prefix) ? objectKey.slice(prefix.length) : "";
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.(jpg|jpeg|png|webp)$/.test(
+        filename,
+      )
+    ) {
+      throw new ApiException(...MARKETPLACE_ERRORS.RECEIPT_INVALID);
+    }
+    try {
+      const object = await this.s3ClientProvider.getClient().send(
+        new HeadObjectCommand({
+          Bucket: this.configService.getOrThrow<string>("STORAGE_BUCKET"),
+          Key: objectKey,
+        }),
+      );
+      if (
+        typeof object.ContentLength !== "number" ||
+        !Number.isSafeInteger(object.ContentLength) ||
+        object.ContentLength < 1 ||
+        !["image/jpeg", "image/png", "image/webp"].includes(object.ContentType ?? "")
+      ) {
+        throw new ApiException(...MARKETPLACE_ERRORS.RECEIPT_INVALID);
+      }
+    } catch (error) {
+      if (error instanceof ApiException) throw error;
+      throw new ApiException(...MARKETPLACE_ERRORS.RECEIPT_INVALID);
+    }
+  }
+
+  async createMarketplaceReceiptViewUrl(objectKey: string) {
+    return this.createPrivateViewUrl(objectKey, this.providerCode());
+  }
+
   async createPrivateViewUrl(objectKey: string, providerCode: string) {
     if (providerCode !== this.providerCode()) {
       throw new InternalServerErrorException("Storage provider is not configured");

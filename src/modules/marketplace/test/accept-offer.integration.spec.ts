@@ -11,6 +11,8 @@ import { KycDocumentsService } from "../../kyc/kyc-documents.service.js";
 import { WalletRepository } from "../../wallet/wallet.repository.js";
 import { WalletService } from "../../wallet/wallet.service.js";
 import { AcceptOfferService } from "../accept-offer.service.js";
+import { AssignmentRepository } from "../assignment.repository.js";
+import { AssignmentService } from "../assignment.service.js";
 import { OFFER_EVENTS } from "../marketplace.constant.js";
 import { OfferRepository } from "../offer.repository.js";
 
@@ -177,6 +179,106 @@ describe.skipIf(!databaseUrl)("offer acceptance PostgreSQL and Redis integration
     }
     return { customerId, workerId, accountId, numberHash, jobs };
   }
+
+  it("lists only the authenticated worker's assignments across pages", async () => {
+    const worker = await fixture(0, false, 2);
+    const other = await fixture(0, false);
+    const own = [];
+    for (const { jobId, offerId } of worker.jobs) {
+      own.push(await service.accept(worker.customerId, jobId, offerId));
+    }
+    const foreign = await service.accept(
+      other.customerId,
+      other.jobs[0].jobId,
+      other.jobs[0].offerId,
+    );
+    const assignedAt = new Date("2026-01-01T10:00:00.000Z");
+    await prisma.assignments.updateMany({
+      where: { id: { in: own.map((assignment) => assignment.id) } },
+      data: { assignedAt },
+    });
+
+    const assignments = new AssignmentService(
+      new AssignmentRepository(prisma),
+      {} as never,
+      {} as never,
+      events,
+    );
+    const first = await assignments.listMine(worker.workerId, { limit: 1 });
+    expect(first.items).toHaveLength(1);
+    expect(first.items[0]).toMatchObject({
+      jobTitle: "Acceptance test",
+      agreedPrice: "100.00",
+      currency: "HNL",
+      status: "ASSIGNED",
+    });
+    expect(first.nextCursor).not.toBeNull();
+    const second = await assignments.listMine(worker.workerId, {
+      limit: 1,
+      cursor: first.nextCursor!,
+    });
+    expect(second.nextCursor).toBeNull();
+    expect([first.items[0].id, second.items[0].id]).toEqual(
+      own
+        .map((assignment) => assignment.id)
+        .sort()
+        .reverse(),
+    );
+    expect(first.items.map((item) => item.id)).not.toContain(foreign.id);
+    await expect(
+      assignments.listMine(other.workerId, { cursor: first.nextCursor! }),
+    ).rejects.toMatchObject({
+      code: "ASSIGNMENT_CURSOR_INVALID",
+    });
+  });
+
+  it("persists adjustments without receipts and still verifies supplied receipts", async () => {
+    const f = await fixture(0, false);
+    const { id } = await service.accept(f.customerId, f.jobs[0].jobId, f.jobs[0].offerId);
+    const storage = {
+      verifyMarketplaceReceipt: vi.fn().mockResolvedValue(undefined),
+      createMarketplaceReceiptViewUrl: vi
+        .fn()
+        .mockResolvedValue({ viewUrl: "https://example.com" }),
+    };
+    const assignments = new AssignmentService(
+      new AssignmentRepository(prisma),
+      {} as never,
+      storage as never,
+      events,
+    );
+    await assignments.updateStatus(f.workerId, id, { status: "ON_THE_WAY" });
+    await assignments.updateStatus(f.workerId, id, { status: "IN_PROGRESS" });
+    const adjustment = await assignments.createAdjustment(f.workerId, id, {
+      category: "MATERIALS",
+      amount: "50.00",
+      reason: "Materials",
+    });
+    expect(adjustment).not.toBeNull();
+    const stored = await prisma.budget_adjustments.findUniqueOrThrow({
+      where: { id: adjustment!.id },
+    });
+    expect(stored.receipt_storage_key).toBeNull();
+    expect(storage.verifyMarketplaceReceipt).not.toHaveBeenCalled();
+
+    const key = `adjustments/${f.workerId}/${randomUUID()}.jpg`;
+    const withReceipt = await assignments.createAdjustment(f.workerId, id, {
+      category: "LABOR",
+      amount: "10.00",
+      reason: "Additional labor",
+      receiptStorageKey: key,
+    });
+    expect(storage.verifyMarketplaceReceipt).toHaveBeenCalledWith(f.workerId, key);
+    const detail = await assignments.get(f.workerId, ["WORKER"], id);
+    expect(detail.adjustments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: adjustment!.id, receiptUrl: null }),
+        expect.objectContaining({ id: withReceipt!.id, receiptUrl: "https://example.com" }),
+      ]),
+    );
+    expect(storage.createMarketplaceReceiptViewUrl).toHaveBeenCalledOnce();
+    expect(storage.createMarketplaceReceiptViewUrl).toHaveBeenCalledWith(key);
+  });
 
   it("allows exactly one concurrent acceptance and debits the offer price commission once", async () => {
     const f = await fixture(5, true);

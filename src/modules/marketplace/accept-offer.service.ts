@@ -7,6 +7,7 @@ import { KycDocumentsService } from "../kyc/kyc-documents.service.js";
 import { WALLET_ERRORS } from "../wallet/wallet.const.js";
 import { WalletService } from "../wallet/wallet.service.js";
 import {
+  ASSIGNMENT_IDEMPOTENCY_PREFIX,
   ASSIGNMENT_STATUS,
   JOB_STATUS,
   MARKETPLACE_ERRORS,
@@ -130,7 +131,7 @@ export class AcceptOfferService {
               currencyIso: job.currencies.iso,
               amount: fee,
               assignmentId: id,
-              idempotencyKey: `comm:assignment:${id}`,
+              idempotencyKey: `${ASSIGNMENT_IDEMPOTENCY_PREFIX.COMMISSION}${id}`,
             },
             tx,
           );
