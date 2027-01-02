@@ -5,6 +5,9 @@ import { KycDocumentsService } from "../kyc/kyc-documents.service.js";
 import { UpdateWorkerProfileDto } from "./dto/worker-profile.dto.js";
 import { MARKETPLACE_ERRORS } from "./marketplace.constant.js";
 import { WorkerProfileRepository } from "./worker-profile.repository.js";
+import { RadarPresenceService } from "./radar-presence.service.js";
+import { RadarEligibilityService } from "./radar-eligibility.service.js";
+import { Optional } from "@nestjs/common";
 
 type WorkerProfile = NonNullable<Awaited<ReturnType<WorkerProfileRepository["findProfile"]>>>;
 
@@ -14,6 +17,8 @@ export class WorkerProfileService {
     private readonly repository: WorkerProfileRepository,
     private readonly geo: GeoService,
     private readonly kyc: KycDocumentsService,
+    @Optional() private readonly radarPresence?: RadarPresenceService,
+    @Optional() private readonly radarEligibility?: RadarEligibilityService,
   ) {}
 
   async listCategories() {
@@ -36,14 +41,17 @@ export class WorkerProfileService {
       }
     }
     await this.geo.assertCityExists(dto.baseCityId);
-    return this.repository.transaction(async (tx) => {
+    const profile = await this.repository.transaction(async (tx) => {
       const profile = await this.repository.saveProfile(userId, dto, tx);
       return this.serialize(this.requireProfile(profile));
     });
+    await this.radarPresence?.removeWorker(userId);
+    this.radarEligibility?.invalidate(userId);
+    return profile;
   }
 
   async setAvailability(userId: string, available: boolean) {
-    return this.repository.transaction(async (tx) => {
+    const result = await this.repository.transaction(async (tx) => {
       const profile = this.requireProfile(await this.repository.lockProfile(userId, tx));
       if (available) {
         if (!(await this.kyc.isVerified(userId, tx))) {
@@ -64,10 +72,16 @@ export class WorkerProfileService {
           throw new ApiException(...MARKETPLACE_ERRORS.ONBOARDING_INCOMPLETE);
         }
       }
-      return this.serialize(
+      const result = this.serialize(
         this.requireProfile(await this.repository.setAvailability(userId, available, tx)),
       );
+      return result;
     });
+    if (!available) {
+      await this.radarPresence?.removeWorker(userId);
+    }
+    this.radarEligibility?.invalidate(userId);
+    return result;
   }
 
   private requireProfile(profile: WorkerProfile | null): WorkerProfile {

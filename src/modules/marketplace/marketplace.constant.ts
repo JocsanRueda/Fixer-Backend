@@ -11,6 +11,8 @@ export const ACTIVE_ASSIGNMENT_STATUSES = [
 ] as const;
 export const MATCHING_LIMIT = 200;
 export const MAX_WORKER_RADIUS_KM = 50;
+export const RADAR_ELIGIBILITY_CACHE_MS = 30_000;
+export const RADAR_TRACKING_EVENT = "worker-location";
 
 export const JOB_PATTERNS = {
   ID: /^[1-9]\d{0,18}$/,

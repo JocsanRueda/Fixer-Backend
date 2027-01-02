@@ -11,6 +11,11 @@ import { ReviewDocumentDto } from "./dto/review-document.dto.js";
 import { KycDocumentsRepository } from "./kyc-documents.repository.js";
 import { KYC_ERRORS } from "./kyc.const.js";
 import { WorkerAvailabilityService } from "../marketplace/worker-availability.service.js";
+import {
+  DomainEventsService,
+  KYC_STATUS_CHANGED_EVENT,
+  type KycStatusChangedPayload,
+} from "../../core/events/domain-events.service.js";
 
 @Injectable()
 export class KycDocumentsService {
@@ -22,6 +27,8 @@ export class KycDocumentsService {
     private readonly wallet: WalletService,
     @Optional()
     private readonly availability?: WorkerAvailabilityService,
+    @Optional()
+    private readonly domainEvents?: DomainEventsService,
   ) {}
 
   async listPending(query: ListDocumentsQueryDto) {
@@ -44,7 +51,7 @@ export class KycDocumentsService {
   }
 
   async review(id: string, adminUserId: string, dto: ReviewDocumentDto) {
-    return this.repository.review(
+    const result = await this.repository.review(
       id,
       adminUserId,
       dto.status,
@@ -57,6 +64,13 @@ export class KycDocumentsService {
         await this.availability?.setUnavailable(userId, tx);
       },
     );
+    if ((dto.status === "REJECTED" || dto.status === "BANNED") && "userId" in result) {
+      this.domainEvents?.emit<KycStatusChangedPayload>(KYC_STATUS_CHANGED_EVENT, {
+        workerId: result.userId,
+        status: dto.status,
+      });
+    }
+    return { id: result.id, status: result.status };
   }
 
   async create(userId: string, dto: CreateDocumentDto) {

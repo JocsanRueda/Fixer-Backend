@@ -214,7 +214,7 @@ export class KycDocumentsRepository {
       throw error;
     }
     if (status === "BANNED") await revokeSessions(result.userId);
-    return { id: result.id, status: result.status };
+    return { id: result.id, status: result.status, userId: result.userId };
   }
 
   async create(input: NewDocument) {
