@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { DEFAULT_WALLET_TOPUP_MAX_AMOUNT, WALLET_TOPUP_MAX_AMOUNT_KEY } from "./env.const.js";
+import {
+  DEFAULT_JOB_EXPIRATION_INTERVAL_SECONDS,
+  JOB_EXPIRATION_INTERVAL_SECONDS_KEY,
+  DEFAULT_WALLET_TOPUP_MAX_AMOUNT,
+  WALLET_TOPUP_MAX_AMOUNT_KEY,
+} from "./env.const.js";
 
 const envSchema = z
   .object({
@@ -35,6 +40,12 @@ const envSchema = z
       .default(DEFAULT_WALLET_TOPUP_MAX_AMOUNT),
     WALLET_WEBHOOK_HMAC_SECRET: z.string().trim().min(32).optional(),
     WALLET_WEBHOOK_TOLERANCE_SECONDS: z.coerce.number().int().min(1).max(3600).default(300),
+    [JOB_EXPIRATION_INTERVAL_SECONDS_KEY]: z.coerce
+      .number()
+      .int()
+      .min(10)
+      .max(3600)
+      .default(DEFAULT_JOB_EXPIRATION_INTERVAL_SECONDS),
     DNI_HASH_PEPPER: z.string().trim().min(16),
     STORAGE_ENDPOINT: z
       .string()

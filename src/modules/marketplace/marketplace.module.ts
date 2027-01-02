@@ -13,6 +13,8 @@ import { MatchingRepository } from "./matching.repository.js";
 import { MatchingService } from "./matching.service.js";
 import { NearbyJobsRepository } from "./nearby-jobs.repository.js";
 import { NearbyJobsService } from "./nearby-jobs.service.js";
+import { JobExpirationRepository } from "./job-expiration.repository.js";
+import { JobExpirationService } from "./job-expiration.service.js";
 
 @Module({
   imports: [AuthModule, StorageModule, forwardRef(() => GeoModule), KycModule, WalletModule],
@@ -26,6 +28,8 @@ import { NearbyJobsService } from "./nearby-jobs.service.js";
     MatchingService,
     NearbyJobsRepository,
     NearbyJobsService,
+    JobExpirationRepository,
+    JobExpirationService,
   ],
   exports: [MarketplaceService, MatchingService],
 })
