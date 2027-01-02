@@ -201,8 +201,7 @@ export class TopupRepository {
               idempotencyKey: `topup:${hash}`,
             },
           });
-          if (entry.balanceAfter === null)
-            throw new Error(WALLET_LEDGER_BALANCE_MISSING);
+          if (entry.balanceAfter === null) throw new Error(WALLET_LEDGER_BALANCE_MISSING);
         }
         await tx.auditLogs.create({
           data: {
