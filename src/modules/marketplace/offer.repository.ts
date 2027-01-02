@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../../core/prisma/prisma.service.js";
 import { Prisma } from "../../generated/prisma/client.js";
-import { ACTIVE_ASSIGNMENT_STATUSES } from "./marketplace.constant.js";
+import { ACTIVE_ASSIGNMENT_STATUSES, OFFER_STATUS } from "./marketplace.constant.js";
 
 const offerSelect = {
   id: true,
@@ -58,7 +58,7 @@ export class OfferRepository {
 
   findActiveJobOffers(jobId: string, tx: Prisma.TransactionClient) {
     return tx.offers.findMany({
-      where: { jobId, isActive: true, offerStatuses: { code: "PENDING" } },
+      where: { jobId, isActive: true, offerStatuses: { code: OFFER_STATUS.PENDING } },
       select: { id: true, workerId: true },
     });
   }
@@ -76,7 +76,7 @@ export class OfferRepository {
         jobId: assignment.jobId,
         id: { not: assignment.offerId },
         isActive: true,
-        offerStatuses: { code: "PENDING" },
+        offerStatuses: { code: OFFER_STATUS.PENDING },
       },
       data: { statusId: rejectedStatusId, isActive: false },
     });

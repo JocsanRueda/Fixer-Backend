@@ -97,8 +97,10 @@ async function main(): Promise<void> {
         await seedCatalog(["TOPUP", "COMMISSION_DEBIT", "REFUND", "ADJUSTMENT"], (item) =>
           tx.transactionTypes.upsert({ where: { code: item.code }, create: item, update: {} }),
         );
-        await seedCatalog(["ASSIGNMENT", "TOPUP_REQUEST", "DISPUTE", "MANUAL_ADJUSTMENT"], (item) =>
-          tx.referenceTypes.upsert({ where: { code: item.code }, create: item, update: {} }),
+        await seedCatalog(
+          ["ASSIGNMENT", "TOPUP_REQUEST", "DISPUTE", "MANUAL_ADJUSTMENT", "BUDGET_ADJUSTMENT"],
+          (item) =>
+            tx.referenceTypes.upsert({ where: { code: item.code }, create: item, update: {} }),
         );
         await seedCatalog(["OPEN", "ASSIGNED", "COMPLETED", "CANCELLED", "EXPIRED"], (item) =>
           tx.jobStatuses.upsert({ where: { code: item.code }, create: item, update: {} }),

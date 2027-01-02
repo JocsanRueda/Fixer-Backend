@@ -62,12 +62,25 @@ export const WALLET_TRANSACTION_DIRECTIONS = {
 export const WALLET_TRANSACTION_TYPES = {
   TOPUP: "TOPUP",
   COMMISSION_DEBIT: "COMMISSION_DEBIT",
+  REFUND: "REFUND",
 } as const;
 
 export const WALLET_REFERENCE_TYPES = {
   MANUAL_ADJUSTMENT: "MANUAL_ADJUSTMENT",
   ASSIGNMENT: "ASSIGNMENT",
+  BUDGET_ADJUSTMENT: "BUDGET_ADJUSTMENT",
 } as const;
+
+export const WALLET_COMMISSION_REASONS = {
+  ZERO_FEE_EXEMPT: "ZERO_FEE_EXEMPT",
+} as const;
+
+export const WALLET_LEDGER_DESCRIPTIONS = {
+  ADJUSTMENT_COMMISSION: "Approved budget adjustment commission",
+  ASSIGNMENT_COMMISSION_REFUND: "Assignment commission refund",
+} as const;
+
+export const WALLET_LEDGER_BALANCE_MISSING = "Ledger trigger did not set balance_after";
 
 export const WALLET_AUDIT = {
   TOPUP_ACTION: "WALLET_ADMIN_TOPUP",

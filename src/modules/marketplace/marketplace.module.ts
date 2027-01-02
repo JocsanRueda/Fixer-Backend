@@ -20,10 +20,13 @@ import { OffersGateway } from "./offers.gateway.js";
 import { OfferRepository } from "./offer.repository.js";
 import { OfferService } from "./offer.service.js";
 import { AcceptOfferService } from "./accept-offer.service.js";
+import { AssignmentRepository } from "./assignment.repository.js";
+import { AssignmentService } from "./assignment.service.js";
+import { AssignmentsController } from "./assignments.controller.js";
 
 @Module({
   imports: [AuthModule, StorageModule, forwardRef(() => GeoModule), KycModule, WalletModule],
-  controllers: [JobsController, OffersController],
+  controllers: [JobsController, OffersController, AssignmentsController],
   providers: [
     MarketplaceRepository,
     MarketplaceService,
@@ -39,6 +42,8 @@ import { AcceptOfferService } from "./accept-offer.service.js";
     OfferService,
     AcceptOfferService,
     OffersGateway,
+    AssignmentRepository,
+    AssignmentService,
   ],
   exports: [MarketplaceService, MatchingService],
 })

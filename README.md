@@ -312,6 +312,21 @@ MATCHING_INTEGRATION_APPROVED=local-docker \
 pnpm exec vitest run --config ./vitest.config.integration.ts src/modules/marketplace/test/matching.postgis.integration.spec.ts
 ```
 
+### Worker's assignments
+
+`GET /api/v1/marketplace/assignments/me` lists the authenticated worker's
+assignments in all statuses, newest first. It requires a bearer token with the
+`WORKER` role. Each item includes its assignment `id`, job, status, agreed price,
+currency and assignment time. Use `limit` (1–100, default 20) and pass
+`nextCursor` as `cursor` to retrieve the next page; `null` means there are no
+more results. See `collection.json` for the OpenAPI contract.
+
+Budget adjustment requests may omit `receiptStorageKey` or send `null`. When a
+key is provided, the private receipt must already exist and is still verified.
+Assignment details return `receiptUrl: null` for adjustments without a receipt.
+Apply migration `005_optional_budget_adjustment_receipt.sql` before deploying
+this change.
+
 ## Wallet
 
 Approving KYC creates the user's HNL wallet in the same transaction. Authenticated

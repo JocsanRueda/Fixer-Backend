@@ -5,11 +5,19 @@ import { hasPostgresErrorCode } from "../../core/prisma/postgres-error.js";
 import { PrismaService } from "../../core/prisma/prisma.service.js";
 import { Prisma } from "../../generated/prisma/client.js";
 import type { accounts } from "../../generated/prisma/client.js";
-import type { ChargeCommissionParams, ChargeCommissionResult } from "./types/wallet.type.js";
+import type {
+  ChargeAdjustmentCommissionParams,
+  ChargeCommissionParams,
+  ChargeCommissionResult,
+  RefundCommissionParams,
+} from "./types/wallet.type.js";
 import {
   WALLET_ACCOUNT_STATUSES,
   WALLET_AUDIT,
+  WALLET_COMMISSION_REASONS,
   WALLET_ERRORS,
+  WALLET_LEDGER_BALANCE_MISSING,
+  WALLET_LEDGER_DESCRIPTIONS,
   WALLET_REFERENCE_TYPES,
   WALLET_TRANSACTION_DIRECTIONS,
   WALLET_TRANSACTION_TYPES,
@@ -210,7 +218,11 @@ export class WalletRepository {
     });
     if (account.statusId !== active.id) throw new ApiException(...WALLET_ERRORS.ACCOUNT_INACTIVE);
     if (input.amount.isZero()) {
-      return { debited: false, reason: "ZERO_FEE_EXEMPT", balanceAfter: account.balance };
+      return {
+        debited: false,
+        reason: WALLET_COMMISSION_REASONS.ZERO_FEE_EXEMPT,
+        balanceAfter: account.balance,
+      };
     }
 
     const direction = await tx.transactionDirections.findUniqueOrThrow({
@@ -257,8 +269,150 @@ export class WalletRepository {
       },
       tx,
     );
-    if (entry.balanceAfter === null) throw new Error("Ledger trigger did not set balance_after");
+    if (entry.balanceAfter === null) throw new Error(WALLET_LEDGER_BALANCE_MISSING);
     return { debited: true, ledgerEntryId: entry.id, balanceAfter: entry.balanceAfter };
+  }
+
+  async chargeAdjustmentCommission(
+    input: ChargeAdjustmentCommissionParams,
+    tx?: Prisma.TransactionClient,
+  ): Promise<ChargeCommissionResult> {
+    if (!tx) {
+      return this.transaction((transaction) => this.chargeAdjustmentCommission(input, transaction));
+    }
+    const currency = await this.findCurrency(input.currencyIso ?? WALLET_CURRENCIES.HNL, tx);
+    if (!currency) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
+    const account = await this.lockAccount(input.userId, currency.id, tx);
+    if (!account) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
+    const active = await tx.accountStatuses.findUniqueOrThrow({
+      where: { code: WALLET_ACCOUNT_STATUSES.ACTIVE },
+      select: { id: true },
+    });
+    if (account.statusId !== active.id) throw new ApiException(...WALLET_ERRORS.ACCOUNT_INACTIVE);
+    if (input.amount.isZero()) {
+      return {
+        debited: false,
+        reason: WALLET_COMMISSION_REASONS.ZERO_FEE_EXEMPT,
+        balanceAfter: account.balance,
+      };
+    }
+    const [direction, type, reference] = await Promise.all([
+      tx.transactionDirections.findUniqueOrThrow({
+        where: { code: WALLET_TRANSACTION_DIRECTIONS.DEBIT },
+        select: { id: true },
+      }),
+      tx.transactionTypes.findUniqueOrThrow({
+        where: { code: WALLET_TRANSACTION_TYPES.COMMISSION_DEBIT },
+        select: { id: true },
+      }),
+      tx.referenceTypes.findUniqueOrThrow({
+        where: { code: WALLET_REFERENCE_TYPES.BUDGET_ADJUSTMENT },
+        select: { id: true },
+      }),
+    ]);
+    const duplicate = await tx.ledgerEntries.findFirst({
+      where: {
+        OR: [
+          { idempotencyKey: input.idempotencyKey },
+          {
+            accountId: account.id,
+            typeId: type.id,
+            referenceTypeId: reference.id,
+            referenceId: input.adjustmentId,
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    if (duplicate) throw new ApiException(...WALLET_ERRORS.DUPLICATE_CHARGE);
+    if (account.balance.lt(input.amount)) {
+      throw new ApiException(...WALLET_ERRORS.INSUFFICIENT_BALANCE);
+    }
+    const entry = await this.createLedgerEntry(
+      {
+        id: randomUUID(),
+        accountId: account.id,
+        typeId: type.id,
+        directionId: direction.id,
+        amount: input.amount,
+        referenceTypeId: reference.id,
+        referenceId: input.adjustmentId,
+        createdBy: null,
+        idempotencyKey: input.idempotencyKey,
+        description: WALLET_LEDGER_DESCRIPTIONS.ADJUSTMENT_COMMISSION,
+      },
+      tx,
+    );
+    if (entry.balanceAfter === null) throw new Error(WALLET_LEDGER_BALANCE_MISSING);
+    return { debited: true, ledgerEntryId: entry.id, balanceAfter: entry.balanceAfter };
+  }
+
+  async refundCommission(
+    input: RefundCommissionParams,
+    tx?: Prisma.TransactionClient,
+  ): Promise<{ refunded: boolean; ledgerEntryId?: string; balanceAfter: Prisma.Decimal }> {
+    if (!tx) {
+      return this.transaction((transaction) => this.refundCommission(input, transaction));
+    }
+    if (input.amount.isZero()) {
+      const currency = await this.findCurrency(input.currencyIso ?? WALLET_CURRENCIES.HNL, tx);
+      if (!currency) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
+      const account = await this.lockAccount(input.userId, currency.id, tx);
+      if (!account) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
+      return { refunded: false, balanceAfter: account.balance };
+    }
+    const currency = await this.findCurrency(input.currencyIso ?? WALLET_CURRENCIES.HNL, tx);
+    if (!currency) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
+    const account = await this.lockAccount(input.userId, currency.id, tx);
+    if (!account) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
+    const [direction, type, reference] = await Promise.all([
+      tx.transactionDirections.findUniqueOrThrow({
+        where: { code: WALLET_TRANSACTION_DIRECTIONS.CREDIT },
+        select: { id: true },
+      }),
+      tx.transactionTypes.findUniqueOrThrow({
+        where: { code: WALLET_TRANSACTION_TYPES.REFUND },
+        select: { id: true },
+      }),
+      tx.referenceTypes.findUniqueOrThrow({
+        where: { code: WALLET_REFERENCE_TYPES.ASSIGNMENT },
+        select: { id: true },
+      }),
+    ]);
+    const duplicate = await tx.ledgerEntries.findFirst({
+      where: {
+        OR: [
+          { idempotencyKey: input.idempotencyKey },
+          {
+            accountId: account.id,
+            typeId: type.id,
+            referenceTypeId: reference.id,
+            referenceId: input.assignmentId,
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    if (duplicate) {
+      return { refunded: false, balanceAfter: account.balance };
+    }
+    const entry = await this.createLedgerEntry(
+      {
+        id: randomUUID(),
+        accountId: account.id,
+        typeId: type.id,
+        directionId: direction.id,
+        amount: input.amount,
+        referenceTypeId: reference.id,
+        referenceId: input.assignmentId,
+        createdBy: null,
+        idempotencyKey: input.idempotencyKey,
+        description: WALLET_LEDGER_DESCRIPTIONS.ASSIGNMENT_COMMISSION_REFUND,
+      },
+      tx,
+    );
+    if (entry.balanceAfter === null) throw new Error(WALLET_LEDGER_BALANCE_MISSING);
+    return { refunded: true, ledgerEntryId: entry.id, balanceAfter: entry.balanceAfter };
   }
 
   async createManualTopup(input: ManualTopup, tx?: Prisma.TransactionClient) {
@@ -298,7 +452,7 @@ export class WalletRepository {
       },
       tx,
     );
-    if (entry.balanceAfter === null) throw new Error("Ledger trigger did not set balance_after");
+    if (entry.balanceAfter === null) throw new Error(WALLET_LEDGER_BALANCE_MISSING);
     await this.createAuditLog(
       {
         actorUserId: input.adminUserId,
