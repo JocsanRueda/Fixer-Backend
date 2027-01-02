@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { ConfigService } from "@nestjs/config";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -22,7 +21,8 @@ describe.skipIf(!databaseUrl)("wallet commission PostgreSQL integration", () => 
       !["postgres:", "postgresql:"].includes(url.protocol) ||
       !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||
       !/^\/wallet_integration_[a-z0-9_]+$/.test(url.pathname) ||
-      url.search !== ""
+      url.search !== "" ||
+      url.hash !== ""
     ) {
       throw new Error(
         "Wallet integration tests require a dedicated local wallet_integration_* database",
@@ -32,23 +32,13 @@ describe.skipIf(!databaseUrl)("wallet commission PostgreSQL integration", () => 
     pool = new Pool({ connectionString: databaseUrl });
     const client = await pool.connect();
     try {
-      const schemas = await client.query<{ nspname: string }>(
-        "SELECT nspname FROM pg_namespace WHERE nspname = ANY($1::text[])",
-        [["core", "wallet", "marketplace"]],
+      const tables = await client.query<{ relation: string | null }>(
+        `SELECT to_regclass(tables.name)::text AS relation
+         FROM unnest($1::text[]) AS tables(name)`,
+        [["iam.users", "core.audit_logs", "marketplace.jobs", "wallet.topup_requests"]],
       );
-      if (schemas.rows.length !== 0) throw new Error("Integration database must be empty");
-      const sql = await readFile(
-        new URL("./wallet-integration-fixture.sql", import.meta.url),
-        "utf8",
-      );
-      await client.query("BEGIN");
-      try {
-        await client.query(sql);
-        await client.query("COMMIT");
-      } catch (error) {
-        await client.query("ROLLBACK");
-        throw error;
-      }
+      if (tables.rows.some(({ relation }) => relation === null))
+        throw new Error("Run pnpm test:integration to prepare the full canonical schema");
     } finally {
       client.release();
     }
@@ -66,16 +56,34 @@ describe.skipIf(!databaseUrl)("wallet commission PostgreSQL integration", () => 
   async function fundedAccount() {
     const userId = randomUUID();
     const accountId = randomUUID();
-    await pool.query(
-      "INSERT INTO wallet.accounts (id, user_id, currency_id, status_id) VALUES ($1, $2, 1, 1)",
-      [accountId, userId],
-    );
-    await pool.query(
-      `INSERT INTO wallet.ledger_entries
-        (id, account_id, type_id, direction_id, amount, idempotency_key)
-       VALUES ($1, $2, 1, 1, 100.00, $3)`,
-      [randomUUID(), accountId, randomUUID()],
-    );
+    const [userStatus, accountStatus, currency, topup, credit] = await Promise.all([
+      prisma.userStatuses.findUniqueOrThrow({ where: { code: "ACTIVE" } }),
+      prisma.accountStatuses.findUniqueOrThrow({ where: { code: "ACTIVE" } }),
+      prisma.currencies.findUniqueOrThrow({ where: { iso: "HNL" } }),
+      prisma.transactionTypes.findUniqueOrThrow({ where: { code: "TOPUP" } }),
+      prisma.transactionDirections.findUniqueOrThrow({ where: { code: "CREDIT" } }),
+    ]);
+    await prisma.users.create({
+      data: {
+        id: userId,
+        publicCode: `IT_${randomUUID().replaceAll("-", "").slice(0, 16)}`,
+        passwordHash: "!disabled-integration-test-account",
+        statusId: userStatus.id,
+      },
+    });
+    await prisma.accounts.create({
+      data: { id: accountId, userId, currencyId: currency.id, statusId: accountStatus.id },
+    });
+    await prisma.ledgerEntries.create({
+      data: {
+        id: randomUUID(),
+        accountId,
+        typeId: topup.id,
+        directionId: credit.id,
+        amount: new Prisma.Decimal("100.00"),
+        idempotencyKey: randomUUID(),
+      },
+    });
     return { userId, accountId };
   }
 
@@ -283,22 +291,30 @@ describe.skipIf(!databaseUrl)("wallet commission PostgreSQL integration", () => 
     }
   });
 
-  it("rolls back the ledger and balance when assignment insertion fails later", async () => {
+  it("rolls back the ledger and balance when a later wallet constraint fails", async () => {
     const { userId, accountId } = await fundedAccount();
-    const assignmentId = randomUUID();
-    await pool.query("INSERT INTO marketplace.assignments (id) VALUES ($1)", [assignmentId]);
     await expect(
       prisma.$transaction(async (tx) => {
         await service.chargeCommission(
           {
             userId,
-            assignmentId,
+            assignmentId: randomUUID(),
             amount: new Prisma.Decimal("80"),
             idempotencyKey: randomUUID(),
           },
           tx,
         );
-        await tx.$executeRaw`INSERT INTO marketplace.assignments (id) VALUES (${assignmentId}::uuid)`;
+        const accountStatus = await tx.accountStatuses.findUniqueOrThrow({
+          where: { code: "ACTIVE" },
+        });
+        await tx.accounts.create({
+          data: {
+            id: randomUUID(),
+            userId,
+            currencyId: (await tx.currencies.findUniqueOrThrow({ where: { iso: "HNL" } })).id,
+            statusId: accountStatus.id,
+          },
+        });
       }),
     ).rejects.toThrow();
     expect(await state(accountId)).toEqual({ balance: "100.00", entries: [] });
