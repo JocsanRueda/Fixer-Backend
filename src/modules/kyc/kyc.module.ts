@@ -12,9 +12,10 @@ import { KycDocumentsService } from "./kyc-documents.service.js";
 import { AdminKycReviewController } from "./admin-kyc-review.controller.js";
 import { KycVerifiedGuard } from "./kyc-verified.guard.js";
 import { WalletModule } from "../wallet/wallet.module.js";
+import { WorkerAvailabilityModule } from "../marketplace/worker-availability.module.js";
 
 @Module({
-  imports: [AuthModule, StorageModule, WalletModule],
+  imports: [AuthModule, StorageModule, WalletModule, WorkerAvailabilityModule],
   controllers: [
     KycStorageController,
     AdminKycStorageController,

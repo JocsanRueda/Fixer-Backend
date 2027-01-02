@@ -99,6 +99,7 @@ export class KycDocumentsRepository {
     reason: string | undefined,
     revokeSessions: (userId: string) => Promise<void>,
     onApproved: (userId: string, tx: Prisma.TransactionClient) => Promise<void>,
+    onUnavailable?: (userId: string, tx: Prisma.TransactionClient) => Promise<void>,
   ) {
     if (status === "BANNED" && !reason?.trim()) {
       throw new ApiException(...KYC_ERRORS.BAN_REASON_REQUIRED);
@@ -121,11 +122,18 @@ export class KycDocumentsRepository {
           });
           if (!document) throw new ApiException(...KYC_ERRORS.REVIEW_NOT_FOUND);
           const previous = document.verificationStatuses.code;
+          const repeatedTerminal =
+            previous === status && (status === "REJECTED" || status === "BANNED");
           if (
             previous !== "PENDING" &&
-            !(previous === "APPROVED" && (status === "BANNED" || status === "APPROVED"))
+            !(previous === "APPROVED" && (status === "BANNED" || status === "APPROVED")) &&
+            !repeatedTerminal
           ) {
             throw new ApiException(...KYC_ERRORS.INVALID_TRANSITION);
+          }
+          if (repeatedTerminal) {
+            await onUnavailable?.(document.userId, tx);
+            return { id, status, userId: document.userId };
           }
           const blocked = await tx.blockedDocuments.findUnique({
             where: { numberHash: document.numberHash },
@@ -179,6 +187,9 @@ export class KycDocumentsRepository {
             },
           });
           if (status === "APPROVED") await onApproved(document.userId, tx);
+          if (status === "REJECTED" || status === "BANNED") {
+            await onUnavailable?.(document.userId, tx);
+          }
           return { id, status, userId: document.userId };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

@@ -25,6 +25,7 @@ describe("KYC review", () => {
   const prisma = { $transaction: vi.fn(), documents: { findFirst: vi.fn() } };
   const auth = { revokeAllRefreshTokens: vi.fn() };
   const wallet = { ensureAccountForUser: vi.fn() };
+  const availability = { setUnavailable: vi.fn() };
   let repository: KycDocumentsRepository;
   let service: KycDocumentsService;
 
@@ -42,6 +43,7 @@ describe("KYC review", () => {
       repository,
       auth as unknown as AuthService,
       wallet as unknown as WalletService,
+      availability as never,
     );
   });
 
@@ -152,6 +154,44 @@ describe("KYC review", () => {
     expect(tx.documents.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ isUniqueValid: false }) }),
     );
+    expect(availability.setUnavailable).toHaveBeenCalledWith("worker", tx);
+  });
+
+  it("deactivates a worker when a pending document is rejected", async () => {
+    await service.review("7", "admin", { status: "REJECTED", reason: "Unreadable" });
+    expect(availability.setUnavailable).toHaveBeenCalledWith("worker", tx);
+  });
+
+  it("makes repeated terminal reviews converge safely", async () => {
+    tx.documents.findUnique.mockResolvedValue({
+      ...document,
+      verificationStatuses: { code: "BANNED" },
+    });
+    await service.review("7", "admin", { status: "BANNED", reason: "Fraud" });
+    expect(availability.setUnavailable).toHaveBeenCalledWith("worker", tx);
+    expect(tx.documents.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("does not permit REJECTED after APPROVED", async () => {
+    tx.documents.findUnique.mockResolvedValue({
+      ...document,
+      verificationStatuses: { code: "APPROVED" },
+    });
+    await expect(
+      service.review("7", "admin", { status: "REJECTED", reason: "Invalid" }),
+    ).rejects.toMatchObject({
+      code: "KYC_INVALID_TRANSITION",
+      status: 409,
+    });
+    expect(availability.setUnavailable).not.toHaveBeenCalled();
+  });
+
+  it("rolls back the review when availability propagation fails", async () => {
+    availability.setUnavailable.mockRejectedValueOnce(new Error("worker unavailable"));
+    await expect(
+      service.review("7", "admin", { status: "BANNED", reason: "Fraud" }),
+    ).rejects.toThrow("worker unavailable");
+    expect(auth.revokeAllRefreshTokens).not.toHaveBeenCalled();
   });
 
   it("rejects a missing ban reason before starting a transaction", async () => {
