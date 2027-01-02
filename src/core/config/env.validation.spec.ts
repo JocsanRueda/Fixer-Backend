@@ -1,10 +1,21 @@
 import { validateEnv } from "./env.validation.js";
+import {
+  RADAR_MIN_UPDATE_INTERVAL_MS_KEY,
+  RADAR_STALE_MS_KEY,
+  RADAR_SWEEP_INTERVAL_MS_KEY,
+  REDIS_URL_KEY,
+  WS_CORS_ORIGINS_KEY,
+  WS_CORS_WILDCARD,
+} from "./env.const.js";
+
+const TEST_WS_ORIGIN = "http://localhost:3000";
 
 const validEnv = {
   NODE_ENV: "development",
   PORT: "3000",
   DATABASE_URL: "postgresql://user:password@localhost:5432/fixer?schema=public",
-  REDIS_URL: "redis://localhost:6379",
+  [REDIS_URL_KEY]: "redis://localhost:6379",
+  [WS_CORS_ORIGINS_KEY]: TEST_WS_ORIGIN,
   JWT_SECRET: "a-secure-jwt-secret-with-at-least-32-characters",
   DNI_HASH_PEPPER: "a-secure-dni-pepper",
   STORAGE_ENDPOINT: "https://storage.example.com",
@@ -23,8 +34,61 @@ describe("validateEnv", () => {
 
     expect(config.PORT).toBe(3000);
     expect(config.JWT_EXPIRES_IN).toBe("15m");
+    expect(config[RADAR_STALE_MS_KEY]).toBe(120_000);
+    expect(config[RADAR_SWEEP_INTERVAL_MS_KEY]).toBe(30_000);
+    expect(config[RADAR_MIN_UPDATE_INTERVAL_MS_KEY]).toBe(5_000);
+    expect(config[WS_CORS_ORIGINS_KEY]).toEqual([TEST_WS_ORIGIN]);
     expect(config.STORAGE_UPLOAD_TTL_SECONDS).toBe(300);
     expect(config.STORAGE_DOWNLOAD_TTL_SECONDS).toBe(120);
+  });
+
+  it("parses WebSocket CORS origins and rejects wildcard origins in production", () => {
+    expect(
+      validateEnv({
+        ...validEnv,
+        [WS_CORS_ORIGINS_KEY]: " https://app.example.com,https://admin.example.com/ ",
+      })[WS_CORS_ORIGINS_KEY],
+    ).toEqual(["https://app.example.com", "https://admin.example.com/"]);
+    expect(
+      validateEnv({ ...validEnv, [WS_CORS_ORIGINS_KEY]: WS_CORS_WILDCARD })[WS_CORS_ORIGINS_KEY],
+    ).toEqual([WS_CORS_WILDCARD]);
+    expect(() =>
+      validateEnv({
+        ...validEnv,
+        NODE_ENV: "production",
+        [WS_CORS_ORIGINS_KEY]: WS_CORS_WILDCARD,
+      }),
+    ).toThrow(WS_CORS_ORIGINS_KEY);
+    for (const WS_CORS_ORIGINS of [
+      "https://app.example.com/path",
+      "ftp://app.example.com",
+      "https://user:password@app.example.com",
+    ]) {
+      expect(() => validateEnv({ ...validEnv, [WS_CORS_ORIGINS_KEY]: WS_CORS_ORIGINS })).toThrow(
+        WS_CORS_ORIGINS_KEY,
+      );
+    }
+  });
+
+  it("uses the documented radar defaults and validates overrides", () => {
+    expect(
+      validateEnv({
+        ...validEnv,
+        [RADAR_STALE_MS_KEY]: "60000",
+        [RADAR_SWEEP_INTERVAL_MS_KEY]: "15000",
+        [RADAR_MIN_UPDATE_INTERVAL_MS_KEY]: "2500",
+      }),
+    ).toMatchObject({
+      [RADAR_STALE_MS_KEY]: 60_000,
+      [RADAR_SWEEP_INTERVAL_MS_KEY]: 15_000,
+      [RADAR_MIN_UPDATE_INTERVAL_MS_KEY]: 2_500,
+    });
+    expect(() => validateEnv({ ...validEnv, [RADAR_STALE_MS_KEY]: "0" })).toThrow(
+      RADAR_STALE_MS_KEY,
+    );
+    expect(() => validateEnv({ ...validEnv, [RADAR_SWEEP_INTERVAL_MS_KEY]: "1.5" })).toThrow(
+      RADAR_SWEEP_INTERVAL_MS_KEY,
+    );
   });
 
   it("validates the configurable wallet topup limit as a positive decimal", () => {
@@ -103,7 +167,7 @@ describe("validateEnv", () => {
   });
 
   it("rejects invalid Redis schemes and undersized secrets", () => {
-    expect(() => validateEnv({ ...validEnv, REDIS_URL: "http://localhost:6379" })).toThrow();
+    expect(() => validateEnv({ ...validEnv, [REDIS_URL_KEY]: "http://localhost:6379" })).toThrow();
     expect(() => validateEnv({ ...validEnv, JWT_SECRET: "too-short" })).toThrow();
     expect(() => validateEnv({ ...validEnv, DNI_HASH_PEPPER: "short" })).toThrow();
   });
