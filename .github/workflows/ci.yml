@@ -102,9 +102,10 @@ jobs:
       - name: Initialize PostGIS schema and extra DB
         run: |
           psql -h 127.0.0.1 -p 5433 -U fixer_test -d fixer_test -v ON_ERROR_STOP=1 -f test/db/init/20-extensions.sql
-          psql -h 127.0.0.1 -p 5433 -U fixer_test -d fixer_test -v ON_ERROR_STOP=1 -f test/db/init/21-schema.sql
+          psql -h 127.0.0.1 -p 5433 -U fixer_test -d fixer_test -v ON_ERROR_STOP=1 -f db/migrations/000_baseline.sql
           psql -h 127.0.0.1 -p 5433 -U fixer_test -d fixer_test -v ON_ERROR_STOP=1 -f test/db/init/22-extra-dbs.sql
-          psql -h 127.0.0.1 -p 5433 -U fixer_test -d fixer_test -v ON_ERROR_STOP=1 -f db/migrations/001_jobs_suggested_budget_positive.sql
+          pnpm db:migrate
+          pnpm db:migration-status
       - name: Generate Prisma client and seed database
         run: |
           pnpm prisma:generate

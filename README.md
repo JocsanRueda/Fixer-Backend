@@ -51,9 +51,11 @@ Build, typecheck, and the standard test commands generate the client
 automatically. The application connects at startup and fails if `DATABASE_URL`
 is missing or the database is unreachable. The existing database must already
 contain the schemas, constraints, PostGIS extension and triggers represented by
-the Prisma schema. There is no migration runner or baseline; incremental SQL
-changes live in `db/migrations` and are applied manually (see
-[Database changes](#database-changes)).
+the Prisma schema. `db/migrations/000_baseline.sql` plus sequential files in
+`db/migrations/` are the versioned SQL source of truth (see
+[Database changes](#database-changes)). Use `pnpm db:migrate` for a local or
+explicitly approved target and `pnpm db:migration-status` to detect pending or
+divergent migrations.
 `PrismaService` is provided once by the global `CoreModule`; import its class
 from `src/core/prisma/prisma.service.ts` when injecting it.
 
@@ -124,11 +126,10 @@ To roll back, run `db/rollback/001_jobs_suggested_budget_positive.sql`. It
 restores `>= 0` and does not revert remediated amounts. Rolling back the
 application does not require it.
 
-The local test database applies the migration when it is first created. Recreate
-an existing one with `docker compose -f docker-compose.test.yml down -v` and
-`up -d --wait` (this deletes its data), then seed it again; or run the migration
-on it with `docker exec -i fixer-postgres-test psql -U fixer_test -d fixer_test <
-db/migrations/001_jobs_suggested_budget_positive.sql`.
+The local test database applies the baseline and migration when it is first
+created. Recreate an existing one with `docker compose -f docker-compose.test.yml
+down -v` and `up -d --wait` (this deletes its data), then seed it again. For an
+existing local database, use `DATABASE_URL=postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/fixer_test pnpm db:migrate`.
 
 ## Worker profile
 

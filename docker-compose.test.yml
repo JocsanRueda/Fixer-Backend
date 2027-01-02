@@ -10,7 +10,7 @@ services:
       - "127.0.0.1:5433:5432"
     volumes:
       - ./test/db/init/20-extensions.sql:/docker-entrypoint-initdb.d/20-extensions.sql:ro
-      - ./test/db/init/21-schema.sql:/docker-entrypoint-initdb.d/21-schema.sql:ro
+      - ./db/migrations/000_baseline.sql:/docker-entrypoint-initdb.d/21-baseline.sql:ro
       - ./test/db/init/22-extra-dbs.sql:/docker-entrypoint-initdb.d/22-extra-dbs.sql:ro
       - ./db/migrations/001_jobs_suggested_budget_positive.sql:/docker-entrypoint-initdb.d/23-jobs-suggested-budget-positive.sql:ro
     healthcheck:
