@@ -25,7 +25,7 @@ export class FilesController {
   @Post("upload")
   @UseInterceptors(FileInterceptor("file"))
   async uploadFile(
-    @UploadedFile() file: any,
+    @UploadedFile() file: { buffer: Buffer; mimetype: string },
     @Body("bucket") bucket: string,
     @Body("key") key: string,
   ): Promise<{ message: string; location: string }> {
