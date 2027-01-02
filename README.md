@@ -548,11 +548,13 @@ $ pnpm run test:cov
 
 ## Pull request checks
 
-The CI workflow runs lint, type checking, unit tests, a build, and a dependency
-audit on every pull request. The audit fails on high or critical vulnerabilities.
-The `CI quality` and `CI dependency audit` checks must both pass before merging
-into `main`. End-to-end tests are not part of CI; they require additional
-application services.
+The CI workflow runs lint, type checking, unit tests, a build, integration tests,
+and a dependency audit on every pull request. The audit fails on high or critical
+vulnerabilities. CI uses Node.js 22 and `@types/node` is aligned to Node 22.
+The `CI quality`, `CI integration`, and `CI dependency audit` checks must all
+pass before merging into `main`. The same required checks apply to merge queue
+entries. End-to-end tests are not part of CI; they require additional application
+services.
 
 ## Deployment
 
