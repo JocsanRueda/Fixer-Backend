@@ -1,6 +1,6 @@
 import { HttpStatus } from "@nestjs/common";
 
-export const JOB_STATUS = { OPEN: "OPEN" } as const;
+export const JOB_STATUS = { OPEN: "OPEN", EXPIRED: "EXPIRED" } as const;
 export const JOB_CURRENCY = "HNL" as const;
 export const JOB_WORKER_ROLE = "WORKER" as const;
 export const ACTIVE_ASSIGNMENT_STATUSES = [
@@ -106,4 +106,5 @@ export const MARKETPLACE_ERRORS = {
 
 export const MARKETPLACE_INTERNAL_ERRORS = {
   LOCATION_STATE_MISSING: "Worker location state disappeared during profile read.",
+  JOB_EXPIRATION_CATALOG_MISSING: "The OPEN or EXPIRED job status catalog is missing.",
 } as const;

@@ -172,6 +172,16 @@ Other users receive 404. Treat signed URLs as private and do not cache them.
 The database must have `IMAGE` and `AUDIO` media catalog entries; the project
 seed includes them but is not run automatically.
 
+Open jobs are materialized as `EXPIRED` after `expiresAt` by a process-side
+expiration task. It runs immediately at startup and every 5 minutes by default;
+set `MARKETPLACE_JOB_EXPIRATION_INTERVAL_SECONDS` to change the frequency
+(10–3600 seconds). The operation atomically updates only rows that are still
+`OPEN`, have a non-null expiration timestamp, and are due. Repeated runs and
+multiple application instances therefore converge on the same state.
+Matching and nearby listings continue to enforce `expiresAt` as a defensive
+filter. Deployments must ensure the `EXPIRED` job-status catalog entry exists;
+the seed includes it and is not run automatically.
+
 The rollback integration test requires an isolated, pre-seeded local Docker
 database with the existing schema and catalogs:
 
