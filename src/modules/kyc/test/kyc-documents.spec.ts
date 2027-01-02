@@ -212,7 +212,6 @@ describe("KYC document repository", () => {
         userId: USER,
         countryId: 340n,
         documentTypeId: 1,
-        numberRaw: null,
         numberHash: input.numberHash,
         numberLast4: "2345",
         verificationStatusId: 2,
