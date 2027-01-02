@@ -267,7 +267,6 @@ export class KycDocumentsRepository {
                   userId: input.userId,
                   countryId: country.id,
                   documentTypeId: type.id,
-                  numberRaw: null,
                   numberHash: input.numberHash,
                   numberLast4: input.numberLast4,
                   verificationStatusId: status.id,

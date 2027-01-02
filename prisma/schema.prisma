@@ -418,7 +418,6 @@ model documents {
   userId               String               @unique(map: "uq_kyc_documents_valid_user", where: raw("(is_unique_valid = true)")) @map("user_id") @db.Uuid
   countryId            BigInt               @map("country_id")
   documentTypeId       Int                  @map("document_type_id") @db.SmallInt
-  numberRaw            String?              @map("number_raw") @db.VarChar(30)
   numberHash           String               @map("number_hash") @db.Char(64)
   verificationStatusId Int                  @map("verification_status_id") @db.SmallInt
   isUniqueValid        Boolean              @default(false) @map("is_unique_valid")
