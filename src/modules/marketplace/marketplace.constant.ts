@@ -1,6 +1,6 @@
 import { HttpStatus } from "@nestjs/common";
 
-export const JOB_STATUS = { OPEN: "OPEN", EXPIRED: "EXPIRED" } as const;
+export const JOB_STATUS = { OPEN: "OPEN", EXPIRED: "EXPIRED", ASSIGNED: "ASSIGNED" } as const;
 export const JOB_CURRENCY = "HNL" as const;
 export const JOB_WORKER_ROLE = "WORKER" as const;
 export const ACTIVE_ASSIGNMENT_STATUSES = [
@@ -25,7 +25,12 @@ export const OFFER_EVENTS = {
   COUNTERED: "offer.countered",
   WITHDRAWN: "offer.withdrawn",
   REJECTED: "offer.rejected",
+  ACCEPTED: "offer:accepted",
+  JOB_CLOSED: "job:closed",
+  WORKER_INSOLVENT: "offer:worker_insolvent",
 } as const;
+export const ASSIGNMENT_STATUS = { ASSIGNED: "ASSIGNED" } as const;
+export const PROMO_WAIVER_REASON = "ONBOARDING_PROMO_5_JOBS";
 export const OFFER_WS_EVENTS = {
   JOIN_JOB: "job:join",
 };
@@ -53,12 +58,22 @@ export const JOB_LIMITS = {
 export const MILLISECONDS_PER_HOUR = 60 * 60 * 1000;
 
 export const MARKETPLACE_ERRORS = {
+  JOB_ACCEPT_IN_PROGRESS: [
+    HttpStatus.CONFLICT,
+    "JOB_ACCEPT_IN_PROGRESS",
+    "An offer is already being accepted for this job.",
+  ],
   OFFER_NOT_FOUND: [HttpStatus.NOT_FOUND, "OFFER_NOT_FOUND", "Offer not found."],
   OFFER_FORBIDDEN: [HttpStatus.FORBIDDEN, "OFFER_FORBIDDEN", "You cannot access this offer."],
   OFFER_INVALID_STATE: [
     HttpStatus.CONFLICT,
     "OFFER_INVALID_STATE",
     "The offer is not in an active state.",
+  ],
+  OFFER_CURRENCY_MISMATCH: [
+    HttpStatus.CONFLICT,
+    "OFFER_CURRENCY_MISMATCH",
+    "The offer currency does not match the job currency.",
   ],
   OFFER_JOB_INVALID: [
     HttpStatus.CONFLICT,

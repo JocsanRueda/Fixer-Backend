@@ -3,11 +3,13 @@ import { ConfigService } from "@nestjs/config";
 import { Redis } from "ioredis";
 import { REDIS_URL_KEY } from "../config/env.const.js";
 import { REDIS_ERROR_EVENT } from "./redis.const.js";
+import { registerRedisLockCommands } from "./redis-lock.commands.js";
 
 @Injectable()
 export class RedisService extends Redis implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   private readonly pubSubClients = new Set<Redis>();
+  declare readonly releaseLockIfOwned: (key: string, token: string) => Promise<number>;
 
   constructor(config: ConfigService) {
     const url = config.get<string>(REDIS_URL_KEY);
@@ -21,6 +23,7 @@ export class RedisService extends Redis implements OnModuleInit, OnModuleDestroy
       lazyConnect: true,
       retryStrategy: (attempt) => (attempt > 10 ? null : Math.min(attempt * 100, 1_000)),
     });
+    registerRedisLockCommands(this);
   }
 
   async onModuleInit(): Promise<void> {
