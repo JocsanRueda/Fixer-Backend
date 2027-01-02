@@ -45,15 +45,45 @@ describe.skipIf(!databaseUrl || !approved)("geo PostGIS Docker integration", () 
     expect(trigger).toHaveLength(1);
     expect(trigger[0].definition).toMatch(/BEFORE INSERT OR UPDATE OF lat, lng/i);
 
+    const postgisExtension = await prisma.$queryRaw<{ schemaName: string }[]>`
+      SELECT n.nspname AS "schemaName"
+      FROM pg_extension AS e
+      INNER JOIN pg_namespace AS n ON n.oid = e.extnamespace
+      WHERE e.extname = 'postgis'
+    `;
+    expect(postgisExtension).toHaveLength(1);
+
     const city = await prisma.cities.findFirstOrThrow({ select: { id: true } });
-    const address = await prisma.addresses.create({
-      data: {
-        cityId: city.id,
-        line1: `PostGIS integration ${randomUUID()}`,
-        lat: 14.123456,
-        lng: -87.654321,
-      },
-      select: { id: true },
+    const line1 = `PostGIS restricted search_path ${randomUUID()}`;
+    const address = await prisma.$transaction(async (tx) => {
+      await tx.$executeRawUnsafe("SET LOCAL search_path = pg_catalog, geo");
+
+      const inserted = await tx.$queryRaw<{ id: bigint }[]>`
+        INSERT INTO geo.addresses (city_id, line1, lat, lng)
+        VALUES (${city.id}, ${line1}, 14.123456, -87.654321)
+        RETURNING id
+      `;
+
+      await tx.$executeRaw`
+        UPDATE geo.addresses
+        SET lat = NULL, lng = NULL
+        WHERE id = ${inserted[0].id}
+      `;
+      const nullLocation = await tx.$queryRaw<{ location: unknown }[]>`
+        SELECT location
+        FROM geo.addresses
+        WHERE id = ${inserted[0].id}
+      `;
+      expect(nullLocation).toHaveLength(1);
+      expect(nullLocation[0].location).toBeNull();
+
+      await tx.$executeRaw`
+        UPDATE geo.addresses
+        SET lat = 14.222222, lng = -87.333333
+        WHERE id = ${inserted[0].id}
+      `;
+
+      return inserted[0];
     });
     addressId = address.id;
 
@@ -66,8 +96,8 @@ describe.skipIf(!databaseUrl || !approved)("geo PostGIS Docker integration", () 
         AND location IS NOT NULL
     `;
     expect(point).toHaveLength(1);
-    expect(point[0].longitude).toBeCloseTo(-87.654321, 5);
-    expect(point[0].latitude).toBeCloseTo(14.123456, 5);
+    expect(point[0].longitude).toBeCloseTo(-87.333333, 5);
+    expect(point[0].latitude).toBeCloseTo(14.222222, 5);
   }, 30000);
 
   it("rolls back the address and link if a later transaction step fails", async () => {

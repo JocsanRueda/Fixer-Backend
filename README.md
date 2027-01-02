@@ -131,6 +131,44 @@ created. Recreate an existing one with `docker compose -f docker-compose.test.ym
 down -v` and `up -d --wait` (this deletes its data), then seed it again. For an
 existing local database, use `DATABASE_URL=postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/fixer_test pnpm db:migrate`.
 
+### 003: harden the Geo address location trigger
+
+`003_harden_geo_trigger_search_path.sql` qualifies the PostGIS functions and
+`geography` type using the schema returned by `pg_extension.extnamespace`, then
+sets `search_path = pg_catalog, pg_temp` on
+`geo.trg_fn_sync_address_location`. This remains compatible when PostGIS is
+installed in `public` or another schema; PostGIS must exist before the migration
+is applied.
+
+Deploy by taking a backup, verifying the extension schema and migration status,
+and applying the migration through the migration runner:
+
+```sql
+SELECT n.nspname AS postgis_schema
+FROM pg_extension AS e
+JOIN pg_namespace AS n ON n.oid = e.extnamespace
+WHERE e.extname = 'postgis';
+```
+
+```bash
+pnpm db:migration-status
+pnpm db:migrate
+```
+
+Verify insert and update behavior with the PostGIS integration test under a
+restricted `search_path`:
+
+```bash
+docker compose -f docker-compose.test.yml up -d --wait
+GEO_INTEGRATION_DATABASE_URL='postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/fixer_test' \
+GEO_INTEGRATION_APPROVED=local-docker \
+pnpm exec vitest run src/modules/geo/test/geo.postgis.integration.spec.ts
+```
+
+To roll back, run `db/rollback/003_harden_geo_trigger_search_path.sql`. It
+restores the pre-migration function definition and should only be used with an
+explicit rollback approval.
+
 ## Worker profile
 
 `GET /api/v1/marketplace/categories` lists active categories. Authenticated users
