@@ -68,6 +68,15 @@ export class WalletService {
     );
   }
 
+  async assertSolvent(
+    userId: string,
+    requiredAmount: Prisma.Decimal,
+    currencyIso: string,
+    tx: WalletTransaction,
+  ): Promise<void> {
+    await this.repository.assertSolvent(userId, currencyIso, requiredAmount, tx);
+  }
+
   async filterSolventUserIds(
     userIds: string[],
     requiredAmount: Prisma.Decimal,

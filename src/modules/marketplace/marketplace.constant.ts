@@ -13,6 +13,22 @@ export const MATCHING_LIMIT = 200;
 export const MAX_WORKER_RADIUS_KM = 50;
 export const RADAR_ELIGIBILITY_CACHE_MS = 30_000;
 export const RADAR_TRACKING_EVENT = "worker-location";
+export const OFFER_STATUS = {
+  PENDING: "PENDING",
+  ACCEPTED: "ACCEPTED",
+  REJECTED: "REJECTED",
+  WITHDRAWN: "WITHDRAWN",
+  SUPERSEDED: "SUPERSEDED",
+} as const;
+export const OFFER_EVENTS = {
+  CREATED: "offer.created",
+  COUNTERED: "offer.countered",
+  WITHDRAWN: "offer.withdrawn",
+  REJECTED: "offer.rejected",
+} as const;
+export const OFFER_WS_EVENTS = {
+  JOIN_JOB: "job:join",
+};
 
 export const JOB_PATTERNS = {
   ID: /^[1-9]\d{0,18}$/,
@@ -37,6 +53,43 @@ export const JOB_LIMITS = {
 export const MILLISECONDS_PER_HOUR = 60 * 60 * 1000;
 
 export const MARKETPLACE_ERRORS = {
+  OFFER_NOT_FOUND: [HttpStatus.NOT_FOUND, "OFFER_NOT_FOUND", "Offer not found."],
+  OFFER_FORBIDDEN: [HttpStatus.FORBIDDEN, "OFFER_FORBIDDEN", "You cannot access this offer."],
+  OFFER_INVALID_STATE: [
+    HttpStatus.CONFLICT,
+    "OFFER_INVALID_STATE",
+    "The offer is not in an active state.",
+  ],
+  OFFER_JOB_INVALID: [
+    HttpStatus.CONFLICT,
+    "OFFER_JOB_INVALID",
+    "The job is not open or has expired.",
+  ],
+  OFFER_AUTO_FORBIDDEN: [
+    HttpStatus.FORBIDDEN,
+    "OFFER_AUTO_FORBIDDEN",
+    "A user cannot create an offer or counter for their own job.",
+  ],
+  OFFER_SELF_COUNTER: [
+    HttpStatus.FORBIDDEN,
+    "OFFER_SELF_COUNTER",
+    "You cannot counter your own offer.",
+  ],
+  OFFER_CATALOG_NOT_CONFIGURED: [
+    HttpStatus.INTERNAL_SERVER_ERROR,
+    "OFFER_CATALOG_NOT_CONFIGURED",
+    "Offer status catalog is not configured.",
+  ],
+  OFFER_INSUFFICIENT_BALANCE: [
+    HttpStatus.UNPROCESSABLE_ENTITY,
+    "OFFER_INSUFFICIENT_BALANCE",
+    "The wallet balance is insufficient for the offer commission.",
+  ],
+  OFFER_CONCURRENT_CONFLICT: [
+    HttpStatus.CONFLICT,
+    "OFFER_CONCURRENT_CONFLICT",
+    "The offer changed concurrently.",
+  ],
   JOB_ATTACHMENT_INVALID: [
     HttpStatus.UNPROCESSABLE_ENTITY,
     "JOB_ATTACHMENT_INVALID",

@@ -121,6 +121,26 @@ export class WalletRepository {
     return accounts[0];
   }
 
+  async assertSolvent(
+    userId: string,
+    currencyIso: string,
+    requiredAmount: Prisma.Decimal,
+    tx: Prisma.TransactionClient,
+  ) {
+    const currency = await this.findCurrency(currencyIso, tx);
+    if (!currency) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
+    const account = await this.lockAccount(userId, currency.id, tx);
+    if (!account) throw new ApiException(...WALLET_ERRORS.ACCOUNT_NOT_FOUND);
+    const active = await tx.accountStatuses.findUniqueOrThrow({
+      where: { code: WALLET_ACCOUNT_STATUSES.ACTIVE },
+      select: { id: true },
+    });
+    if (account.statusId !== active.id) throw new ApiException(...WALLET_ERRORS.ACCOUNT_INACTIVE);
+    if (account.balance.lt(requiredAmount)) {
+      throw new ApiException(...WALLET_ERRORS.INSUFFICIENT_BALANCE);
+    }
+  }
+
   private async findTopupCatalogs(tx: Prisma.TransactionClient) {
     const [active, direction, type, reference] = await Promise.all([
       tx.accountStatuses.findUniqueOrThrow({

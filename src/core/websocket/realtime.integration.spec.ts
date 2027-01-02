@@ -18,6 +18,10 @@ import { WsGateway } from "./ws-gateway.decorator.js";
 import { WsExceptionFilter } from "./ws-exception.filter.js";
 import { getLocalRedisTestUrl } from "../../../test/redis/redis-test-url.js";
 import type { AuthenticatedUser } from "../../modules/iam/auth/types/auth-user.js";
+import { DomainEventsService } from "../events/domain-events.service.js";
+import { JobsRepository } from "../../modules/marketplace/jobs.repository.js";
+import { OFFER_EVENTS } from "../../modules/marketplace/marketplace.constant.js";
+import { OffersGateway } from "../../modules/marketplace/offers.gateway.js";
 
 const REALTIME_TEST = {
   origin: "http://localhost:3000",
@@ -72,11 +76,28 @@ class RealtimeTestGateway {
   }
 }
 
+@WsGateway({ namespace: "/offers-test" })
+class NamespaceTestGateway {
+  @SubscribeMessage(REALTIME_TEST.events.JOIN)
+  join(@ConnectedSocket() socket: ServerSocket): { userId: string } {
+    return { userId: socket.data.user.id };
+  }
+}
+
 const testRedisUrl = getLocalRedisTestUrl();
 const authenticatedUser: AuthenticatedUser = {
   id: "00000000-0000-4000-8000-000000000001",
   roles: ["WORKER"],
 };
+const ownerUser: AuthenticatedUser = {
+  id: "00000000-0000-4000-8000-000000000002",
+  roles: ["CLIENT"],
+};
+const otherUser: AuthenticatedUser = {
+  id: "00000000-0000-4000-8000-000000000003",
+  roles: ["WORKER"],
+};
+const offerJobId = "00000000-0000-4000-8000-000000000004";
 
 type TestApplication = {
   app: INestApplication;
@@ -86,12 +107,23 @@ type TestApplication = {
 
 async function createApplication(): Promise<TestApplication> {
   const module = await Test.createTestingModule({
-    providers: [RealtimeTestGateway],
+    providers: [
+      RealtimeTestGateway,
+      NamespaceTestGateway,
+      OffersGateway,
+      DomainEventsService,
+      {
+        provide: JobsRepository,
+        useValue: { findAnchor: async () => ({ customerId: ownerUser.id }) },
+      },
+    ],
   }).compile();
   const app = module.createNestApplication();
   const redis = new RedisService(new ConfigService({ [REDIS_URL_KEY]: testRedisUrl }));
   const auth = {
     authenticateAccessToken: async (token: string) => {
+      if (token === "owner") return ownerUser;
+      if (token === "other") return otherUser;
       if (token !== REALTIME_TEST.validToken) throw new UnauthorizedException();
       return authenticatedUser;
     },
@@ -236,5 +268,51 @@ describe("Redis Socket.IO integration", () => {
         [WS_HANDSHAKE_TOKEN_KEY]: REALTIME_TEST.queryToken,
       }),
     ).resolves.toMatchObject({ message: WS_ERRORS.UNAUTHORIZED.code });
+  });
+
+  it("authenticates connections to a named namespace", async () => {
+    const application = await createApplication();
+    applications.push(application);
+    const url = `${application.url}/offers-test`;
+    const client = await connect(url, REALTIME_TEST.validToken);
+    sockets.push(client);
+    await expect(emitAck(client, REALTIME_TEST.events.JOIN, {})).resolves.toEqual({
+      userId: authenticatedUser.id,
+    });
+    await expect(connectError(url, "invalid")).resolves.toMatchObject({
+      message: WS_ERRORS.UNAUTHORIZED.code,
+    });
+  });
+
+  it("keeps offer notifications private between the owner and the relevant worker", async () => {
+    const application = await createApplication();
+    applications.push(application);
+    const url = `${application.url}/marketplace`;
+    const owner = await connect(url, "owner");
+    const worker = await connect(url, REALTIME_TEST.validToken);
+    const other = await connect(url, "other");
+    sockets.push(owner, worker, other);
+
+    await expect(emitAck(owner, "job:join", { jobId: offerJobId })).resolves.toEqual({
+      joined: true,
+    });
+    await expect(emitAck(other, "job:join", { jobId: offerJobId })).resolves.toEqual({
+      joined: false,
+    });
+    const ownerEvent = nextEvent(owner, OFFER_EVENTS.CREATED);
+    const workerEvent = nextEvent(worker, OFFER_EVENTS.CREATED);
+    const unauthorizedEvents: unknown[] = [];
+    other.on(OFFER_EVENTS.CREATED, (payload: unknown) => unauthorizedEvents.push(payload));
+    const payload = {
+      jobId: offerJobId,
+      offerId: "offer-id",
+      workerId: authenticatedUser.id,
+      price: "25.00",
+    };
+    application.app.get(DomainEventsService).emit(OFFER_EVENTS.CREATED, payload);
+    await expect(ownerEvent).resolves.toEqual(payload);
+    await expect(workerEvent).resolves.toEqual(payload);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(unauthorizedEvents).toEqual([]);
   });
 });

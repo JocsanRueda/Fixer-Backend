@@ -2,6 +2,7 @@ import { Logger, UnauthorizedException } from "@nestjs/common";
 import type { INestApplicationContext } from "@nestjs/common";
 import { IoAdapter } from "@nestjs/platform-socket.io";
 import { createAdapter } from "@socket.io/redis-adapter";
+import { Namespace } from "socket.io";
 import type { Server, ServerOptions, Socket } from "socket.io";
 import type { AuthService } from "../../modules/iam/auth/auth.service.js";
 import { RedisService } from "../redis/redis.service.js";
@@ -10,6 +11,7 @@ import { WS_ERRORS, WS_HANDSHAKE_TOKEN_KEY, WS_MESSAGES } from "./websocket.cons
 export class RedisIoAdapter extends IoAdapter {
   private readonly adapterLogger = new Logger(RedisIoAdapter.name);
   private redisAdapterConstructor?: ReturnType<typeof createAdapter>;
+  private readonly authenticatedNamespaces = new WeakSet<Namespace>();
 
   constructor(
     app: INestApplicationContext,
@@ -23,6 +25,24 @@ export class RedisIoAdapter extends IoAdapter {
   async connectToRedis(): Promise<void> {
     const [pubClient, subClient] = await this.redis.createPubSubClients();
     this.redisAdapterConstructor = createAdapter(pubClient, subClient);
+  }
+
+  create(
+    port: number,
+    options?: ServerOptions & { namespace?: string; server?: Server },
+  ): Server | Namespace {
+    const server = super.create(port, options);
+    if (
+      options?.namespace &&
+      server instanceof Namespace &&
+      !this.authenticatedNamespaces.has(server)
+    ) {
+      server.use((socket, next) => {
+        void this.authenticateSocket(socket, next);
+      });
+      this.authenticatedNamespaces.add(server);
+    }
+    return server;
   }
 
   createIOServer(port: number | undefined, options?: Partial<ServerOptions>): Server {
