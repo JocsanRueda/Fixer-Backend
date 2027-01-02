@@ -312,13 +312,11 @@ or `CANCELLED`), and optionally `failureCode` (uppercase code). Do not use
 this sandbox protocol or secret for real gateways. Never log webhook headers,
 signatures, secrets, or full payloads.
 
-The opt-in topup integration test requires `WALLET_TOPUP_TEST_DATABASE_URL`
-and `WALLET_TOPUP_INTEGRATION_APPROVED=shared-development`. It creates an
-identified, disabled test user and permanent financial/audit records; only use
-a development database whose owner has explicitly approved those writes. It
-expects the normal wallet catalogs and an active `SANDBOX_HMAC` test provider;
-it does not seed or delete them. The KYC/JWT guards are mocked in this
-integration test. Without both variables the suite is skipped.
+The wallet integration suites use a dedicated disposable local database,
+`WALLET_TEST_DATABASE_URL`, named `wallet_integration_*`. The topup suite also
+requires `WALLET_TOPUP_INTEGRATION_APPROVED=local-docker`. Do not point these
+variables at a shared development or remote database. The KYC/JWT guards are
+mocked in the topup integration test.
 
 Internally, `WalletService` can calculate a commission, check available balance,
 and charge an assignment through the ledger. A balance check does not reserve
@@ -334,19 +332,25 @@ The commission error contract maps PostgreSQL `P0001` and `23514` to
 for other errors, and `23514` can indicate other failed checks, so these codes
 alone do not establish the underlying cause.
 
-The optional wallet integration suite requires a **new, empty local database**
-named `wallet_integration_*`. It refuses non-local URLs and databases already
-containing the fixture schemas. It installs a minimal wallet schema and the
-exported ledger triggers, not the complete development schema. Never point it
-at Supabase or an existing database:
+The wallet integration suites run against the complete canonical schema in a
+dedicated local Docker database. The integration command drops and recreates
+only the configured `wallet_integration_*` database, applies the baseline and
+migrations, seeds it, then logs row counts before and after the tests. Both
+wallet commission and topup tests use this database; the hand-maintained
+partial wallet fixture is no longer used.
 
 ```bash
-WALLET_TEST_DATABASE_URL='postgresql://LOCAL_USER@127.0.0.1:5432/wallet_integration_example' \
-  pnpm exec vitest run src/modules/wallet/test/wallet.integration.spec.ts
+docker compose -f docker-compose.test.yml up -d --wait
+
+WALLET_TEST_DATABASE_URL='postgresql://fixer_test:fixer_test_password@127.0.0.1:5433/wallet_integration_test' \
+WALLET_TOPUP_INTEGRATION_APPROVED=local-docker \
+  pnpm test:integration
 ```
 
-Without that variable the integration suite is skipped. Use a fresh disposable
-database for every run.
+The topup suite is skipped unless the explicit `local-docker` approval is set.
+The database URL is checked for a loopback host and the dedicated database
+name before any test writes. Run `pnpm test:integration` for every full run so
+the database is recreated and records cannot accumulate between runs.
 
 KYC ban session revocation runs after the database commit. If revocation fails,
 the ban remains committed and the error must be investigated and session

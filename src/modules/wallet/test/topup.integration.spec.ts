@@ -15,8 +15,8 @@ import { TopupController } from "../topup.controller.js";
 import { TopupRepository } from "../topup.repository.js";
 import { TopupService } from "../topup.service.js";
 
-const databaseUrl = process.env.WALLET_TOPUP_TEST_DATABASE_URL;
-const approved = process.env.WALLET_TOPUP_INTEGRATION_APPROVED === "shared-development";
+const databaseUrl = process.env.WALLET_TEST_DATABASE_URL;
+const approved = process.env.WALLET_TOPUP_INTEGRATION_APPROVED === "local-docker";
 const secret = "local-integration-secret-at-least-32-characters";
 
 describe.skipIf(!databaseUrl || !approved)("topup PostgreSQL integration", () => {
@@ -28,7 +28,19 @@ describe.skipIf(!databaseUrl || !approved)("topup PostgreSQL integration", () =>
 
   beforeAll(async () => {
     if (!databaseUrl || !approved)
-      throw new Error("Explicit development database approval required");
+      throw new Error("Local Docker integration database approval required");
+    const url = new URL(databaseUrl);
+    if (
+      !["postgres:", "postgresql:"].includes(url.protocol) ||
+      !["127.0.0.1", "localhost", "[::1]", "::1"].includes(url.hostname) ||
+      !/^\/wallet_integration_[a-z0-9_]+$/.test(url.pathname) ||
+      url.search !== "" ||
+      url.hash !== ""
+    ) {
+      throw new Error(
+        "Topup integration tests require a dedicated local wallet_integration_* database",
+      );
+    }
     const config = new ConfigService({
       DATABASE_URL: databaseUrl,
       NODE_ENV: "test",

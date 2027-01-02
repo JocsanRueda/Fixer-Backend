@@ -28,7 +28,7 @@
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "start:dev:local": "bash scripts/dev-with-emulator.sh",
     "pretest:integration": "pnpm prisma:generate",
-    "test:integration": "node scripts/reset-wallet-integration-db.mjs && node scripts/prepare-integration-db.mjs && vitest run --config ./vitest.config.integration.ts",
+    "test:integration": "node scripts/reset-wallet-integration-db.mjs && node scripts/prepare-wallet-integration-db.mjs && node scripts/prepare-integration-db.mjs && node scripts/report-wallet-integration-db.mjs before && vitest run --config ./vitest.config.integration.ts && node scripts/report-wallet-integration-db.mjs after",
     "db:migrate": "node scripts/apply-db-migrations.mjs",
     "db:migration-status": "node scripts/db-migration-status.mjs"
   },

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
-import { spawnSync } from "node:child_process";
 import pg from "pg";
 
 const connectionString = process.env.DATABASE_URL ?? process.env.DIRECT_URL;
@@ -25,18 +24,6 @@ if (!localHosts.has(target.hostname) && process.env.DB_MIGRATION_APPROVED !== "1
 const checksum = (content) =>
   createHash("sha256").update(content).digest("hex");
 
-const runPsql = (file) => {
-  const result = spawnSync(
-    "psql",
-    [connectionString, "-v", "ON_ERROR_STOP=1", "-f", file],
-    { stdio: "inherit" },
-  );
-  if (result.error) throw result.error;
-  if (result.status !== 0) {
-    throw new Error(`psql failed while applying ${file}`);
-  }
-};
-
 const client = new pg.Client({ connectionString });
 await client.connect();
 try {
@@ -45,7 +32,7 @@ try {
   );
 
   if (!schema.rows[0].exists) {
-    runPsql("db/migrations/000_baseline.sql");
+    await client.query(await readFile("db/migrations/000_baseline.sql", "utf8"));
   }
 
   await client.query(`
