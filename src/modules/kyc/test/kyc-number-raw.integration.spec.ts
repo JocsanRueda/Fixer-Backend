@@ -1,13 +1,10 @@
-import { ConfigService } from "@nestjs/config";
 import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PrismaService } from "../../../core/prisma/prisma.service.js";
 
 const databaseUrl = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!databaseUrl)("KYC plaintext document number PostgreSQL constraint", () => {
   let pool: Pool;
-  let prisma: PrismaService;
 
   beforeAll(async () => {
     if (!databaseUrl) throw new Error("TEST_DATABASE_URL is required");
@@ -37,43 +34,34 @@ describe.skipIf(!databaseUrl)("KYC plaintext document number PostgreSQL constrai
     } finally {
       client.release();
     }
-
-    prisma = new PrismaService(new ConfigService({ DATABASE_URL: databaseUrl }));
-    await prisma.onModuleInit();
   });
 
   afterAll(async () => {
-    if (prisma) await prisma.onModuleDestroy();
     if (pool) await pool.end();
   });
 
   async function insertDocument(rawNumber: string | null) {
-    return prisma.$executeRaw`
-      INSERT INTO kyc.documents (
-        user_id,
-        country_id,
-        document_type_id,
-        number_raw,
-        number_hash,
-        verification_status_id,
-        is_unique_valid
-      )
-      SELECT
-        ${"c3299a7f-d335-4f34-9631-000000000001"}::uuid,
-        c.id,
-        dt.id,
-        ${rawNumber},
-        ${"a".repeat(64)},
-        vs.id,
-        false
-      FROM kyc.countries c
-      CROSS JOIN kyc.document_types dt
-      CROSS JOIN kyc.verification_statuses vs
-      WHERE c.iso2 = 'HN'
-        AND dt.code = 'DNI'
-        AND vs.code = 'PENDING'
-      LIMIT 1
-    `;
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const result = await client.query(
+        `INSERT INTO kyc.documents (
+           user_id, country_id, document_type_id, number_raw, number_hash, verification_status_id
+         )
+         SELECT u.id, c.id, dt.id, $1, $2, vs.id
+         FROM iam.users u
+         CROSS JOIN core.countries c
+         CROSS JOIN kyc.document_types dt
+         CROSS JOIN kyc.verification_statuses vs
+         WHERE c.iso2 = 'HN' AND dt.code = 'DNI' AND vs.code = 'PENDING'
+         LIMIT 1`,
+        [rawNumber, "a".repeat(64)],
+      );
+      return result.rowCount;
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
   }
 
   it("rejects a plaintext number at the database layer", async () => {
