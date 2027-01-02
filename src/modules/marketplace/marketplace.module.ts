@@ -15,10 +15,14 @@ import { NearbyJobsRepository } from "./nearby-jobs.repository.js";
 import { NearbyJobsService } from "./nearby-jobs.service.js";
 import { JobExpirationRepository } from "./job-expiration.repository.js";
 import { JobExpirationService } from "./job-expiration.service.js";
+import { OffersController } from "./offers.controller.js";
+import { OffersGateway } from "./offers.gateway.js";
+import { OfferRepository } from "./offer.repository.js";
+import { OfferService } from "./offer.service.js";
 
 @Module({
   imports: [AuthModule, StorageModule, forwardRef(() => GeoModule), KycModule, WalletModule],
-  controllers: [JobsController],
+  controllers: [JobsController, OffersController],
   providers: [
     MarketplaceRepository,
     MarketplaceService,
@@ -30,6 +34,9 @@ import { JobExpirationService } from "./job-expiration.service.js";
     NearbyJobsService,
     JobExpirationRepository,
     JobExpirationService,
+    OfferRepository,
+    OfferService,
+    OffersGateway,
   ],
   exports: [MarketplaceService, MatchingService],
 })

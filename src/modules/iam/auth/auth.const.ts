@@ -1,6 +1,6 @@
 import { HttpStatus } from "@nestjs/common";
 
-export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
+export const ACCESS_TOKEN_TTL_SECONDS = 30 * 60;
 export const REFRESH_TOKEN_TTL_SECONDS = 7 * 24 * 60 * 60;
 export const ROLES = ["CLIENT", "WORKER", "ADMIN"] as const;
 

@@ -70,6 +70,32 @@ describe("WalletService", () => {
   });
   afterEach(() => vi.restoreAllMocks());
 
+  it("locks and validates the wallet even when the offer commission is zero", async () => {
+    tx.$queryRaw.mockResolvedValue([
+      { id: account.id, statusId: 2, balance: new Prisma.Decimal(0) },
+    ]);
+    await expect(
+      service.assertSolvent(
+        dto.userId,
+        new Prisma.Decimal(0),
+        "HNL",
+        tx as unknown as Prisma.TransactionClient,
+      ),
+    ).rejects.toMatchObject({ code: "WALLET_ACCOUNT_INACTIVE" });
+    expect(tx.$queryRaw).toHaveBeenCalledOnce();
+  });
+
+  it("rejects an offer when its commission exceeds the locked balance", async () => {
+    await expect(
+      service.assertSolvent(
+        dto.userId,
+        new Prisma.Decimal("0.01"),
+        "HNL",
+        tx as unknown as Prisma.TransactionClient,
+      ),
+    ).rejects.toMatchObject({ code: "WALLET_INSUFFICIENT_BALANCE" });
+  });
+
   it("ensures an account idempotently within the supplied transaction", async () => {
     await service.ensureAccountForUser(
       dto.userId,
