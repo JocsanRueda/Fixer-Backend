@@ -35,7 +35,12 @@ export class AdminKycReviewController {
   constructor(private readonly documents: KycDocumentsService) {}
 
   @Patch("documents/:documentId/review")
-  @ApiOperation({ summary: "Review a KYC document" })
+  @ApiOperation({
+    summary: "Review a KYC document",
+    description:
+      "REJECTED and BANNED atomically deactivate worker availability; repeated terminal reviews are idempotent. " +
+      "APPROVED to REJECTED is not allowed, and recovery requires a valid approved identity plus explicit availability activation.",
+  })
   @ApiParam({ name: "documentId", type: String, description: "Document ID, not a file ID" })
   @ApiOkResponse({ type: ReviewDocumentResponseDto })
   @ApiBadRequestResponse({ type: ApiErrorResponseDto })

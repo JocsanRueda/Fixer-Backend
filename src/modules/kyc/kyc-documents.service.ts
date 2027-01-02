@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { ApiException } from "../../core/http/api-exception.js";
 import { StorageService } from "../../storage/storage.service.js";
@@ -10,6 +10,7 @@ import { ListDocumentsQueryDto } from "./dto/list-documents.dto.js";
 import { ReviewDocumentDto } from "./dto/review-document.dto.js";
 import { KycDocumentsRepository } from "./kyc-documents.repository.js";
 import { KYC_ERRORS } from "./kyc.const.js";
+import { WorkerAvailabilityService } from "../marketplace/worker-availability.service.js";
 
 @Injectable()
 export class KycDocumentsService {
@@ -19,6 +20,8 @@ export class KycDocumentsService {
     private readonly repository: KycDocumentsRepository,
     private readonly auth: AuthService,
     private readonly wallet: WalletService,
+    @Optional()
+    private readonly availability?: WorkerAvailabilityService,
   ) {}
 
   async listPending(query: ListDocumentsQueryDto) {
@@ -49,6 +52,9 @@ export class KycDocumentsService {
       (userId) => this.auth.revokeAllRefreshTokens(userId),
       async (userId, tx) => {
         await this.wallet.ensureAccountForUser(userId, "HNL", tx);
+      },
+      async (userId, tx) => {
+        await this.availability?.setUnavailable(userId, tx);
       },
     );
   }
