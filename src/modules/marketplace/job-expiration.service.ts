@@ -4,7 +4,9 @@ import {
   DEFAULT_JOB_EXPIRATION_INTERVAL_SECONDS,
   JOB_EXPIRATION_INTERVAL_SECONDS_KEY,
 } from "../../core/config/env.const.js";
+import { Prisma } from "../../generated/prisma/client.js";
 import { JobExpirationRepository } from "./job-expiration.repository.js";
+import { MARKETPLACE_INTERNAL_ERRORS } from "./marketplace.constant.js";
 
 @Injectable()
 export class JobExpirationService implements OnModuleInit, OnModuleDestroy {
@@ -40,8 +42,17 @@ export class JobExpirationService implements OnModuleInit, OnModuleDestroy {
         this.logger.log({ code: "JOB_EXPIRATION_COMPLETED", expiredCount: count });
       }
       return count;
-    } catch {
-      this.logger.error({ code: "JOB_EXPIRATION_FAILED" });
+    } catch (error) {
+      this.logger.error({
+        code: "JOB_EXPIRATION_FAILED",
+        ...(error instanceof Error &&
+        error.message === MARKETPLACE_INTERNAL_ERRORS.JOB_EXPIRATION_CATALOG_MISSING
+          ? { reason: MARKETPLACE_INTERNAL_ERRORS.JOB_EXPIRATION_CATALOG_MISSING }
+          : {}),
+        ...(error instanceof Prisma.PrismaClientKnownRequestError && /^P\d{4}$/.test(error.code)
+          ? { prismaCode: error.code }
+          : {}),
+      });
       return 0;
     } finally {
       this.running = false;
