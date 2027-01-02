@@ -93,7 +93,11 @@ try {
       continue;
     }
 
-    runPsql(`db/migrations/${file}`);
+    const migrationSql = content
+      .split("\n")
+      .filter((line) => !line.startsWith("\\"))
+      .join("\n");
+    await client.query(migrationSql);
     await client.query(
       `INSERT INTO core.schema_migrations (version, checksum)
        VALUES ($1, $2)`,

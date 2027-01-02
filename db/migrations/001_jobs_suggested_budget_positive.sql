@@ -25,7 +25,3 @@ ALTER TABLE marketplace.jobs
   ADD CONSTRAINT jobs_suggested_budget_check CHECK (suggested_budget > 0);
 
 COMMIT;
-
-INSERT INTO core.schema_migrations (version, checksum)
-VALUES ('001_jobs_suggested_budget_positive', NULL)
-ON CONFLICT (version) DO NOTHING;
