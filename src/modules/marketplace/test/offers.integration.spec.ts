@@ -118,9 +118,12 @@ describe.skipIf(!databaseUrl || !approved)("offers PostgreSQL integration", () =
               statusId: open.id,
             },
           });
-          await expect(service.counter(customerId, otherJobId, initial.id, {
-            price: "0.02", etaMinutes: 30,
-          })).rejects.toMatchObject({ code: "OFFER_NOT_FOUND" });
+          await expect(
+            service.counter(customerId, otherJobId, initial.id, {
+              price: "0.02",
+              etaMinutes: 30,
+            }),
+          ).rejects.toMatchObject({ code: "OFFER_NOT_FOUND" });
           const counter = await service.counter(customerId, jobId, initial.id, {
             price: "0.02",
             etaMinutes: 30,
@@ -159,7 +162,12 @@ describe.skipIf(!databaseUrl || !approved)("offers PostgreSQL integration", () =
 
   it("serializes concurrent offers and emits only after each commit", async () => {
     const tag = randomUUID().replaceAll("-", "").slice(0, 6);
-    const [customerId, workerId, jobId, accountId] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const [customerId, workerId, jobId, accountId] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
     const fixture = await prisma.$transaction(async (tx) => {
       const [userStatus, currency, open, city, activeWallet] = await Promise.all([
         tx.userStatuses.findUniqueOrThrow({ where: { code: "ACTIVE" } }),
@@ -180,7 +188,12 @@ describe.skipIf(!databaseUrl || !approved)("offers PostgreSQL integration", () =
           ST_SetSRID(ST_MakePoint(-87.1921, 14.0996), 4326)::geography)
       `;
       await tx.accounts.create({
-        data: { id: accountId, userId: workerId, currencyId: currency.id, statusId: activeWallet.id },
+        data: {
+          id: accountId,
+          userId: workerId,
+          currencyId: currency.id,
+          statusId: activeWallet.id,
+        },
       });
       const category = await tx.categories.create({
         data: { code: `oc_${tag}`, name: `Concurrent offer ${tag}` },
@@ -191,9 +204,15 @@ describe.skipIf(!databaseUrl || !approved)("offers PostgreSQL integration", () =
       `;
       await tx.jobs.create({
         data: {
-          id: jobId, customerId, categoryId: category.id, title: "Concurrent offer",
-          description: "Isolated integration fixture", suggestedBudget: new Prisma.Decimal("100"),
-          currencyId: currency.id, addressId, statusId: open.id,
+          id: jobId,
+          customerId,
+          categoryId: category.id,
+          title: "Concurrent offer",
+          description: "Isolated integration fixture",
+          suggestedBudget: new Prisma.Decimal("100"),
+          currencyId: currency.id,
+          addressId,
+          statusId: open.id,
         },
       });
       return { categoryId: category.id, addressId };
@@ -224,8 +243,12 @@ describe.skipIf(!databaseUrl || !approved)("offers PostgreSQL integration", () =
         select: { isActive: true, offerStatuses: { select: { code: true } } },
       });
       expect(rows).toHaveLength(2);
-      expect(rows.filter((row) => row.isActive && row.offerStatuses.code === "PENDING")).toHaveLength(1);
-      expect(rows.filter((row) => !row.isActive && row.offerStatuses.code === "SUPERSEDED")).toHaveLength(1);
+      expect(
+        rows.filter((row) => row.isActive && row.offerStatuses.code === "PENDING"),
+      ).toHaveLength(1);
+      expect(
+        rows.filter((row) => !row.isActive && row.offerStatuses.code === "SUPERSEDED"),
+      ).toHaveLength(1);
       expect(await Promise.all(observed)).toEqual([true, true]);
     } finally {
       await prisma.$transaction(async (tx) => {

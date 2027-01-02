@@ -120,10 +120,7 @@ describe("offers HTTP", () => {
       .set("Authorization", `Bearer ${role}`)
       .expect(201);
     expect(response.headers["cache-control"]).toContain("no-store");
-    expect(offers[action]).toHaveBeenCalledWith(
-      "10000000-0000-4000-8000-000000000001",
-      "offer",
-    );
+    expect(offers[action]).toHaveBeenCalledWith("10000000-0000-4000-8000-000000000001", "offer");
     await request(app.getHttpServer())
       .post(url)
       .set("Authorization", `Bearer ${otherRole}`)
